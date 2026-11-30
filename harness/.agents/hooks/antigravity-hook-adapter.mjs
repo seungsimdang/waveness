@@ -1,6 +1,6 @@
 // Antigravity(Gemini) 훅 입력(camelCase)을 Claude·Codex 공용 훅 형식으로 변환해 실행하는 어댑터
 // 사용법: node .agents/hooks/antigravity-hook-adapter.mjs <event> <hook-name> (stdin JSON)
-// event: session-start | pre-tool-bash | pre-tool-ask | pre-tool-edit | pre-tool-swarm | post-tool-edit | stop
+// event: session-start | pre-tool-bash | pre-tool-ask | pre-tool-edit | pre-tool-swarm | pre-tool-subagent | post-tool-edit | stop
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -367,6 +367,28 @@ function handlePreToolSwarm(input) {
 	return { decision: 'allow' };
 }
 
+function handlePreToolSubagent(input) {
+	const args = input.toolCall?.args ?? {};
+	const typeName = String(args.TypeName ?? args.typeName ?? '').trim();
+
+	if (!typeName) return { decision: 'allow' };
+
+	const specPath = join(HARNESS_ROOT, '.agents/agents', `${typeName}.md`);
+
+	if (!existsSync(specPath)) return { decision: 'allow' };
+
+	const specContent = readFileSync(specPath, 'utf8');
+	const frontmatter = specContent.split(/^---$/m)[1] ?? '';
+	const expectedModel = frontmatter.match(/^swarm_model:\s*(\S+)\s*$/m)?.[1];
+
+	if (!expectedModel) return { decision: 'allow' };
+
+	return {
+		decision: 'deny',
+		reason: `역할 ${typeName}은 .agents/agents/${typeName}.md에 swarm_model(${expectedModel})이 정의된 팀 역할입니다. invoke_subagent 대신 swarm(action: "add", name: "${typeName}", model: "${expectedModel}", brief: "... .agents/agents/${typeName}.md ...")를 사용하세요.`
+	};
+}
+
 const [, , event, hookName] = process.argv;
 const input = readJsonStdin();
 let output = {};
@@ -386,6 +408,9 @@ switch (event) {
 		break;
 	case 'pre-tool-swarm':
 		output = handlePreToolSwarm(input);
+		break;
+	case 'pre-tool-subagent':
+		output = handlePreToolSubagent(input);
 		break;
 	case 'post-tool-edit':
 		output = handlePostToolEdit(input, hookName);

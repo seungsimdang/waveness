@@ -1,5 +1,13 @@
 # 하네스 변경 이력
 
+## 2026-11-30 chore(harness): Antigravity 팀 역할 swarm 호출 강제
+
+- Harness-Origin: `seoyonintech-monitoring-frontend@5faaa43418d302a663810181658d3be62bc47681`
+
+> - swarm_model이 정의된 팀 역할을 invoke_subagent로 우회 호출하면 PreToolUse 훅에서 차단
+> - 차단 동작 회귀 테스트 추가
+> - AGENTS.md와 feature-team-orchestrator 스킬(Claude판·Antigravity판)에 swarm 호출 규칙 정렬
+
 ## 2026-11-27 fix(harness): 공용 회귀 테스트 포맷 정리
 
 > - 연결 프로젝트의 Biome 설정에서 통과하도록 공용 테스트의 줄바꿈 정리

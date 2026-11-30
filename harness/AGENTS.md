@@ -126,7 +126,7 @@
 
 ## 모델 간 인계 계약 (Claude · Codex · Gemini)
 
-- Claude, Codex, Gemini(Antigravity)는 각자의 기존 Skill·Agent 흐름으로 작업한다. Antigravity는 `AGENTS.md`, `.agents/skills/`, `.agents/hooks.json`, `.agents/agents/{role}.md`를 네이티브로 사용하며, 팀 실행(`feature-team`)은 `.agents/agents/{role}.md`의 `swarm_model`로 `swarm(action: "add")`를 호출하고 `brief`에 `.agents/agents/{role}.md` 필수 읽기 지시를 포함한다(`PreToolUse` 훅이 검증). 단발성 코드베이스 조사는 `invoke_subagent(research)`, 필요 시 네이티브 역할은 `invoke_subagent(TypeName: "<role>")`로도 호출할 수 있다.
+- Claude, Codex, Gemini(Antigravity)는 각자의 기존 Skill·Agent 흐름으로 작업한다. Antigravity는 `AGENTS.md`, `.agents/skills/`, `.agents/hooks.json`, `.agents/agents/{role}.md`를 네이티브로 사용하며, `swarm_model`이 정의된 팀 역할(`feature-team`)은 반드시 `.agents/agents/{role}.md`의 `swarm_model`로 `swarm(action: "add")`를 호출하고 `brief`에 `.agents/agents/{role}.md` 필수 읽기 지시를 포함한다(`PreToolUse` 훅이 `swarm` 인자와 `invoke_subagent` 우회 차단을 검증). 단발성 코드베이스 조사는 `invoke_subagent(research)`를 사용한다.
 - 모델 또는 세션을 실제로 전환할 때만 `artifacts/work/<work-id>/STATUS.md`와 `HANDOFF.md`를 갱신한다. 대화만으로 다음 모델에 필수 정보를 전달하지 않는다.
 - `feature-team`의 상세 산출물은 유지한다. `HANDOFF.md`에는 해당 파일 경로와 다음 모델이 알아야 할 핵심 결론만 적는다.
 - 절차는 `docs/agent-contracts/handoff.md`, 경로·필수 항목·보관 규칙은 `artifacts/work/README.md`를 따른다.
