@@ -82,6 +82,15 @@
         ]
       },
       {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-subagent enforce-swarm-for-roles"
+          }
+        ]
+      },
+      {
         "matcher": "ask_question",
         "hooks": [
           {

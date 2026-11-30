@@ -92,6 +92,15 @@
 				]
 			},
 			{
+				"matcher": "invoke_subagent",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-subagent enforce-swarm-for-roles"
+					}
+				]
+			},
+			{
 				"matcher": "ask_question",
 				"hooks": [
 					{

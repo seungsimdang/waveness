@@ -233,6 +233,42 @@ test('Antigravity PreToolUse swarm에서 명세 경로와 swarm_model이 일치�
 	}
 });
 
+test('Antigravity PreToolUse invoke_subagent에서 swarm_model이 있는 팀 역할 호출은 차단함', () => {
+	const out = runAdapter('pre-tool-subagent', 'enforce-swarm-for-roles', {
+		toolCall: {
+			id: 'call-subagent-1',
+			name: 'invoke_subagent',
+			args: {
+				TypeName: firstRole,
+				Role: 'Team Worker',
+				Prompt: '작업 수행'
+			}
+		},
+		cwd: H
+	});
+
+	assert.equal(out.decision, 'deny');
+	assert.match(out.reason, /swarm\(action: "add"/);
+	assert.match(out.reason, new RegExp(firstRoleModel));
+});
+
+test('Antigravity PreToolUse invoke_subagent에서 일반 서브에이전트(research) 호출은 허용함', () => {
+	const out = runAdapter('pre-tool-subagent', 'enforce-swarm-for-roles', {
+		toolCall: {
+			id: 'call-subagent-2',
+			name: 'invoke_subagent',
+			args: {
+				TypeName: 'research',
+				Role: 'Codebase Researcher',
+				Prompt: '코드 조사'
+			}
+		},
+		cwd: H
+	});
+
+	assert.equal(out.decision, 'allow');
+});
+
 test('Antigravity PreToolUse edit_file에서 승인된 harness-plan 청사진이 있으면 하네스 파일 편집을 허용함', () => {
 	const project = mkdtempSync(join(tmpdir(), 'agy-approval-'));
 
