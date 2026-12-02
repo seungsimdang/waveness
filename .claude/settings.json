@@ -93,11 +93,6 @@
           },
           {
             "type": "command",
-            "command": "CLAUDE_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR/harness\" sh \"$CLAUDE_PROJECT_DIR/harness/.claude/hooks/require-answer-before-edit.sh\"",
-            "timeout": 90
-          },
-          {
-            "type": "command",
             "command": "CLAUDE_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR/harness\" sh \"$CLAUDE_PROJECT_DIR/harness/.claude/hooks/require-harness-lab-before-harness-edit.sh\""
           },
           {
@@ -120,11 +115,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "CLAUDE_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR/harness\" sh \"$CLAUDE_PROJECT_DIR/harness/.claude/hooks/require-answer-before-edit.sh\"",
-            "timeout": 90
-          },
-          {
-            "type": "command",
             "command": "CLAUDE_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR/harness\" sh \"$CLAUDE_PROJECT_DIR/harness/.claude/hooks/require-blueprint-before-harness-approval.sh\""
           }
         ]
@@ -135,11 +125,6 @@
           {
             "type": "command",
             "command": "CLAUDE_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR/harness\" sh \"$CLAUDE_PROJECT_DIR/harness/.claude/hooks/confirm-edit-on-report-request.sh\""
-          },
-          {
-            "type": "command",
-            "command": "CLAUDE_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR/harness\" sh \"$CLAUDE_PROJECT_DIR/harness/.claude/hooks/require-answer-before-edit.sh\"",
-            "timeout": 90
           },
           {
             "type": "command",

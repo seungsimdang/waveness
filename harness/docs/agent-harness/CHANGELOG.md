@@ -1,5 +1,12 @@
 # 하네스 변경 이력
 
+## 2026-12-02 fix(harness): 질문 응답 훅을 Stop 판정만 남기도록 변경
+
+- 대상: Claude·Codex `require-answer-before-edit.sh`, Claude·Codex·Antigravity 훅 등록 3종, 런타임·Antigravity 훅 테스트
+
+> - 원인: PreToolUse 입력에는 도구 호출 앞에 쓴 응답 텍스트가 없고 같은 응답의 앞 텍스트는 그 시점 transcript에도 기록되지 않아, 답한 질문을 미답변으로 판정해 수정·질문 창을 막음(오탐 4건 중 3건은 판정기 입력 응답 텍스트 0자)
+> - 해결: Claude·Codex·Antigravity의 PreToolUse 등록과 판정 분기를 제거하고 last_assistant_message를 받는 Stop 판정만 유지
+
 ## 2026-11-30 chore(harness): Antigravity 팀 역할 swarm 호출 강제
 
 - Harness-Origin: `seoyonintech-monitoring-frontend@5faaa43418d302a663810181658d3be62bc47681`

@@ -26,10 +26,6 @@
           },
           {
             "type": "command",
-            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-bash require-answer-before-edit"
-          },
-          {
-            "type": "command",
             "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-bash require-source-before-best-practice-edit"
           }
         ]
@@ -48,10 +44,6 @@
           {
             "type": "command",
             "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-edit require-coderabbit-run"
-          },
-          {
-            "type": "command",
-            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-edit require-answer-before-edit"
           },
           {
             "type": "command",
@@ -93,10 +85,6 @@
       {
         "matcher": "ask_question",
         "hooks": [
-          {
-            "type": "command",
-            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-ask require-answer-before-edit"
-          },
           {
             "type": "command",
             "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-ask block-reask-after-free-text-answer"

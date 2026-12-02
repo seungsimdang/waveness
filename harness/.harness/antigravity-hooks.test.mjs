@@ -449,7 +449,14 @@ const agyEdit = transcriptPath => ({
 	cwd: H
 });
 
-test('Antigravity 질문 응답 훅이 USER_INPUT 질문을 agy 런타임 판정기에 넘기고 미답변이면 수정을 막음', () => {
+const agyStop = transcriptPath => ({
+	continuationActive: false,
+	lastAssistantMessage: '수정했습니다.',
+	transcriptPath,
+	cwd: H
+});
+
+test('Antigravity 질문 응답 훅이 USER_INPUT 질문을 agy 런타임 판정기에 넘기고 미답변이면 턴 종료를 막음', () => {
 	withAgyTranscript([agyUser('이거 왜 막힘?')], (transcript, dir) => {
 		const judge = join(dir, 'judge.sh');
 		const captured = join(dir, 'captured.txt');
@@ -460,14 +467,14 @@ test('Antigravity 질문 응답 훅이 USER_INPUT 질문을 agy 런타임 판정
 		);
 		chmodSync(judge, 0o755);
 
-		const out = runAdapter('pre-tool-edit', 'require-answer-before-edit', agyEdit(transcript), {
+		const out = runAdapter('stop', 'require-answer-before-edit', agyStop(transcript), {
 			STOP_JUDGE_BIN: judge,
 			TMPDIR: dir
 		});
 
 		const prompt = readFileSync(captured, 'utf8');
 
-		assert.equal(out.decision, 'deny');
+		assert.equal(out.decision, 'continue');
 		assert.ok(prompt.startsWith('antigravity\n'));
 		assert.ok(prompt.includes('이거 왜 막힘?'));
 		assert.ok(!prompt.includes('ADDITIONAL_METADATA'));
@@ -482,12 +489,12 @@ test('Antigravity 질문 응답 훅이 USER_INPUT 질문을 agy 런타임 판정
 			writeFileSync(judge, `#!/bin/sh\ncat >"${captured}"\necho '{"unanswered": null}'\n`);
 			chmodSync(judge, 0o755);
 
-			const out = runAdapter('pre-tool-edit', 'require-answer-before-edit', agyEdit(transcript), {
+			const out = runAdapter('stop', 'require-answer-before-edit', agyStop(transcript), {
 				STOP_JUDGE_BIN: judge,
 				TMPDIR: dir
 			});
 
-			assert.equal(out.decision, 'allow');
+			assert.notEqual(out.decision, 'continue');
 			assert.ok(readFileSync(captured, 'utf8').includes('리다이렉트 정규식 오탐입니다.'));
 		}
 	);

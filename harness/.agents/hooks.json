@@ -32,10 +32,6 @@
 					},
 					{
 						"type": "command",
-						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-bash require-answer-before-edit"
-					},
-					{
-						"type": "command",
 						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-bash require-source-before-best-practice-edit"
 					}
 				]
@@ -58,10 +54,6 @@
 					{
 						"type": "command",
 						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-edit require-coderabbit-run"
-					},
-					{
-						"type": "command",
-						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-edit require-answer-before-edit"
 					},
 					{
 						"type": "command",
@@ -103,10 +95,6 @@
 			{
 				"matcher": "ask_question",
 				"hooks": [
-					{
-						"type": "command",
-						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-ask require-answer-before-edit"
-					},
 					{
 						"type": "command",
 						"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-ask block-reask-after-free-text-answer"
