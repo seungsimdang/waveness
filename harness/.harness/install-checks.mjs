@@ -30,9 +30,11 @@ export function defaultChecks(root) {
 		? ['node', '.harness/biome-check.mjs', 'check', '.', '--error-on-warnings']
 		: deps.eslint
 			? exec('eslint', '.', '--max-warnings', '0')
-			: null;
+			: deps.oxlint
+				? exec('oxlint', '--deny-warnings')
+				: null;
 
-	if (!lint || !deps.typescript) throw new Error('Biome 또는 ESLint와 TypeScript 설치 필요');
+	if (!lint || !deps.typescript) throw new Error('Biome·ESLint·oxlint 중 하나와 TypeScript 설치 필요');
 
 	const name = ['type-check', 'typecheck'].find(key => scripts[key]);
 

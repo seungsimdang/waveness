@@ -91,10 +91,13 @@ export function checkPlan(root) {
 					args.includes('--error-on-warnings')) ||
 				(args.includes('eslint') &&
 					(args.includes('--max-warnings=0') ||
-						args.some((arg, i) => arg === '--max-warnings' && args[i + 1] === '0')))
+						args.some((arg, i) => arg === '--max-warnings' && args[i + 1] === '0'))) ||
+				(args.includes('oxlint') && args.includes('--deny-warnings'))
 		)
 	)
-		throw new Error('lint에 Biome --error-on-warnings 또는 ESLint --max-warnings 0 필요');
+		throw new Error(
+			'lint에 Biome --error-on-warnings, ESLint --max-warnings 0, oxlint --deny-warnings 중 하나 필요'
+		);
 
 	const entries = config.extra ?? [];
 

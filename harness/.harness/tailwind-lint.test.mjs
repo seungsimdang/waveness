@@ -22,6 +22,9 @@ const env = Object.fromEntries(
 	Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
 );
 
+// fixFiles처럼 같은 프로세스에서 git을 부르는 검사도 훅의 GIT_INDEX_FILE 등을 물려받지 않게 함
+for (const key of Object.keys(process.env)) if (key.startsWith('GIT_')) delete process.env[key];
+
 const git = (root, ...args) => execFileSync('git', args, { cwd: root, env, stdio: 'pipe' });
 
 // 실제 Tailwind 없는 허브에서도 분기를 검증하는 가짜 패키지

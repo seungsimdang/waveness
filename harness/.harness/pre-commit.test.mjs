@@ -90,6 +90,10 @@ test('필수 설정·경고 차단·타입 검사가 없으면 성공으로 건�
 		]);
 		config(root, { lint: [['pnpm', 'exec', 'eslint', '.', '--max-warnings=0']] });
 		assert.deepEqual(checkPlan(root).tasks[0], ['pnpm', 'exec', 'eslint', '.', '--max-warnings=0']);
+		config(root, { lint: [['pnpm', 'exec', 'oxlint', '--deny-warnings']] });
+		assert.deepEqual(checkPlan(root).tasks[0], ['pnpm', 'exec', 'oxlint', '--deny-warnings']);
+		config(root, { lint: [['pnpm', 'exec', 'oxlint']] });
+		assert.throws(() => checkPlan(root), /oxlint --deny-warnings/);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -291,6 +295,28 @@ test('등록은 기존 훅의 묵시적 덮어쓰기를 거부하고 반복해�
 			readFileSync(join(root, '.harness/paths'), 'utf8').match(/^\.husky\/pre-commit$/gm).length,
 			1
 		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('oxlint 프로젝트 등록은 경고 차단 oxlint 검사를 생성', () => {
+	const root = fixture();
+
+	try {
+		writeFileSync(
+			join(root, 'package.json'),
+			JSON.stringify({
+				scripts: { prepare: 'husky' },
+				devDependencies: { husky: '9', typescript: '5', oxlint: '1', vite: '8' }
+			})
+		);
+		installChecks(root);
+		assert.deepEqual(JSON.parse(readFileSync(join(root, '.harness/checks.json'), 'utf8')), {
+			lint: [['pnpm', 'exec', 'oxlint', '--deny-warnings']],
+			typecheck: [['pnpm', 'exec', 'tsc', '-b', '--pretty', 'false']],
+			extra: []
+		});
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
