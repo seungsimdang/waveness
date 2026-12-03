@@ -36,6 +36,10 @@
     {
       "repo": "SOLlink-Industrial/seoyonintech-monitoring-frontend",
       "branch": "main"
+    },
+    {
+      "repo": "SOLlink-Industrial/kdhc-monitoring-frontend",
+      "branch": "main"
     }
   ]
 }
