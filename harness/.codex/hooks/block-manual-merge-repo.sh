@@ -7,6 +7,9 @@
 
 input=$(cat)
 
+# 병합 명령이 없으면 node 기동 없이 통과
+case "$input" in *gh*merge*) ;; *) exit 0 ;; esac
+
 printf '%s' "$input" | node -e '
 const { execFileSync } = require("node:child_process");
 const { existsSync, readFileSync } = require("node:fs");

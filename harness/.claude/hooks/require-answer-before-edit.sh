@@ -1,7 +1,7 @@
 #!/bin/sh
 # Stop 훅(차단): 사용자 질문에 답하지 않은 채 턴을 끝내는 것을 막음
 # "확인하고 다시 답변해"처럼 앞서 한 답을 다시 요구하는 지시도 답해야 할 질문으로 보고, "~하고 보고해"처럼 작업 뒤 결과 보고를 요구하는 지시는 질문으로 보지 않음
-# 질문 응답 여부 판정은 이 훅만 맡음. judge-unverified-claims.sh는 답의 내용(근거, 원인)만 판정함
+# 질문 응답 여부 판정은 이 훅만 맡음. block-unverified-claims.sh는 답의 내용(근거, 원인)만 판정함
 # PreToolUse 입력에는 도구 호출 앞에 쓴 응답 텍스트가 없고(Claude Code hooks 문서 PreToolUse 입력 절) 같은 응답의 앞 텍스트는 그 시점 transcript에도 기록되지 않아(2026-12-02 실측) 답한 질문을 미답변으로 막으므로, 판정은 last_assistant_message를 받는 Stop에서만 함
 # 질문은 transcript의 이번 턴 사용자 메시지(턴 시작, 작업 중 메시지)에서 모으고, 의문형 후보가 없으면 판정기를 부르지 않음
 # 질문 창 직접 입력 질문은 판정하지 않음
@@ -45,6 +45,11 @@ def is_user_prompt(entry):
     # Antigravity transcript는 사용자 메시지를 USER_INPUT 문자열로 남김
     if entry.get("type") == "USER_INPUT":
         return isinstance(entry.get("content"), str)
+    # Codex JSONL은 payload.role == "user" 항목으로 사용자 메시지를 남김
+    payload = entry.get("payload") or {}
+    if payload.get("type") == "message" and payload.get("role") == "user":
+        text = text_of(payload.get("content"))
+        return bool(text.strip()) and not text.lstrip().startswith(("<hook_prompt", "<codex_internal_context", "<send_user_message_question_reply>"))
     if entry.get("type") != "user" or entry.get("isMeta"):
         return False
     content = (entry.get("message") or {}).get("content")
@@ -84,6 +89,9 @@ def prompt_of(entry):
         # 요청 본문만 쓰고 메타데이터 블록은 제외
         match = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", entry["content"], re.S)
         return match.group(1) if match else entry["content"]
+    payload = entry.get("payload") or {}
+    if payload.get("type") == "message" and payload.get("role") == "user":
+        return text_of(payload.get("content"))
     return text_of(entry["message"].get("content"))
 
 prompts = [user_text(prompt_of(entries[start]))]
@@ -97,6 +105,11 @@ for entry in entries[start + 1:]:
         prompts.append(user_text(str(attachment["prompt"])))
     if entry.get("type") == "PLANNER_RESPONSE" and isinstance(entry.get("content"), str):
         turn_texts.append(entry["content"])
+    payload = entry.get("payload") or {}
+    if payload.get("role") == "assistant":
+        for c in payload.get("content") or []:
+            if isinstance(c, dict) and c.get("type") in ("text", "output_text"):
+                turn_texts.append(c.get("text", ""))
     if entry.get("type") == "assistant":
         for c in (entry.get("message") or {}).get("content") or []:
             if isinstance(c, dict) and c.get("type") == "text":

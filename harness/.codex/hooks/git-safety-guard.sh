@@ -6,6 +6,7 @@
 #   1) 파괴적 명령: git reset --hard, git clean(-f/-d/-x), git branch -D, git checkout -- .(경로 미지정)
 #   2) bare git stash / git stash pop - worktree 간 공유 스택이라 다른 세션 것을 건드릴 수 있음
 #   3) 메인 체크아웃에서 브랜치 생성(git checkout -b / git switch -c) - 다른 linked worktree가 살아 있으면 다른 세션이 쓰는 중일 수 있어 `Agent(isolation:"worktree")` 격리 스폰으로 유도
+#   4) 작업 브랜치에서 기준 브랜치(develop/main) 역방향 git merge - git rebase 사용 또는 사용자 확인 유도
 #
 # 이 훅을 우회해야 하는 정당한 사유(예: 사용자가 직접 승인한 destructive 작업)가 있으면, 사용자가 터미널에서 `!<command>`로 직접 실행하거나(에이전트의 Bash 도구를 거치지 않음), 이 훅을 일시적으로 settings.json에서 제거
 
@@ -75,6 +76,18 @@ if printf '%s' "$cmd" | grep -qE '\bgit[[:space:]]+(checkout[[:space:]]+-b|switc
     worktree_count=$(git worktree list 2>/dev/null | grep -vc ' prunable$')
     if [ "${worktree_count:-1}" -gt 1 ]; then
       deny "메인 체크아웃에서 새 브랜치 생성 시도가 감지됐고, worktree가 메인 포함 ${worktree_count}개 살아 있어 다른 세션이 동시 사용 중일 수 있습니다. orchestrator가 Agent(isolation:\"worktree\")로 격리 스폰한 뒤 그 안에서 브랜치를 만드세요 (subagent가 직접 EnterWorktree를 호출하지 마세요 - 관리형/child 세션에서 실패합니다)."
+    fi
+  fi
+fi
+
+# 4) 작업 브랜치에서 기준 브랜치(develop/main) 역방향 git merge 차단
+if printf '%s' "$exec_cmd" | grep -qE '(^|[;&|]\s*)git[[:space:]]+merge\b'; then
+  if ! printf '%s' "$exec_cmd" | grep -qE '\bgit[[:space:]]+merge\b[^|;&]*--(abort|continue|quit)\b'; then
+    current_branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+    if [ -n "$current_branch" ] && [ "$current_branch" != "develop" ] && [ "$current_branch" != "main" ]; then
+      if printf '%s' "$exec_cmd" | grep -qE '\bgit[[:space:]]+merge\b[^|;&]*([[:space:]]|^)(origin/)?(develop|main)([[:space:]]|$|[;&|])'; then
+        deny "작업 브랜치(${current_branch})에서 기준 브랜치(develop/main)를 임의로 git merge할 수 없습니다. 'git rebase develop'을 사용하거나 사용자에게 병합/리베이스 여부를 먼저 확인하세요."
+      fi
     fi
   fi
 fi

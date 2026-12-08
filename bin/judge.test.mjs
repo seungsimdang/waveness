@@ -1,4 +1,4 @@
-// harness/.claude/hooks/judge-unverified-claims.sh 검사: 판정 입력 구성, 차단 출력, 턴별 차단 상한, 판정기 실패 통과
+// harness/.claude/hooks/block-unverified-claims.sh 검사: 판정 입력 구성, 차단 출력, 턴별 차단 상한, 판정기 실패 통과
 // 판정기(claude -p)는 STOP_JUDGE_BIN 가짜 스크립트로 바꿔 받은 프롬프트를 파일로 남기고 정해진 판정을 출력함
 // 실행: node --test bin/*.test.mjs
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const HOOK = resolve(dirname(fileURLToPath(import.meta.url)), "../harness/.claude/hooks/judge-unverified-claims.sh");
+const HOOK = resolve(dirname(fileURLToPath(import.meta.url)), "../harness/.claude/hooks/block-unverified-claims.sh");
 
 function setup(verdict, { result = "742257b chore", answer = "작업했습니다." } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "judge-"));

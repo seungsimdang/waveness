@@ -52,6 +52,14 @@
           {
             "type": "command",
             "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-edit block-reask-after-free-text-answer"
+          },
+          {
+            "type": "command",
+            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-edit confirm-edit-on-report-request"
+          },
+          {
+            "type": "command",
+            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-edit block-implementer-new-tests"
           }
         ]
       },
@@ -70,6 +78,10 @@
           {
             "type": "command",
             "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-swarm verify-swarm-role"
+          },
+          {
+            "type": "command",
+            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-swarm block-reask-after-free-text-answer"
           }
         ]
       },
@@ -78,7 +90,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-subagent enforce-swarm-for-roles"
+            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-subagent enforce-swarm-for-team-roles"
+          },
+          {
+            "type": "command",
+            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-subagent block-reask-after-free-text-answer"
           }
         ]
       },
@@ -88,6 +104,19 @@
           {
             "type": "command",
             "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-ask block-reask-after-free-text-answer"
+          },
+          {
+            "type": "command",
+            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-ask require-blueprint-before-harness-approval"
+          }
+        ]
+      },
+      {
+        "matcher": "update_steps",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-tool-todo require-korean-todo"
           }
         ]
       }
@@ -132,6 +161,24 @@
       {
         "type": "command",
         "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" stop block-reask-after-free-text-answer"
+      },
+      {
+        "type": "command",
+        "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" stop require-ask-tool-for-decisions"
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-invocation require-why-explanation"
+      },
+      {
+        "type": "command",
+        "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-invocation require-status-verification"
+      },
+      {
+        "type": "command",
+        "command": "CLAUDE_PROJECT_DIR=\"$(git rev-parse --show-toplevel)/harness\" node \"$(git rev-parse --show-toplevel)/harness/.agents/hooks/antigravity-hook-adapter.mjs\" pre-invocation require-single-best-practice"
       }
     ]
   }

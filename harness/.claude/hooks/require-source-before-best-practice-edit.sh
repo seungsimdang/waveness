@@ -1,7 +1,7 @@
 #!/bin/sh
 # PreToolUse(Edit|Write|NotebookEdit, 파일 쓰는 Bash) 훅(차단): best practice 판단을 맡긴 턴에서 문서 조회 전에 파일을 고치는 것을 막음
 # 이 훅은 조회 도구 호출 여부만 판정함
-# 질문 응답 여부는 require-answer-before-edit.sh, 응답의 근거는 judge-unverified-claims.sh, 답 형식 안내는 require-single-best-practice.sh가 맡음
+# 질문 응답 여부는 require-answer-before-edit.sh, 응답의 근거는 block-unverified-claims.sh, 답 형식 안내는 require-single-best-practice.sh가 맡음
 # 조회 여부는 판단이 필요 없는 사실이라 판정기 없이 규칙으로만 판정함
 # 결론을 먼저 공유했는지와 출처가 결론을 뒷받침하는지는 판정 범위 밖임
 # Claude transcript, Codex JSONL, Antigravity transcript(USER_INPUT·PLANNER_RESPONSE)를 모두 읽고, 입력이나 transcript를 해석할 수 없으면 통과

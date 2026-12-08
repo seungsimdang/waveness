@@ -44,7 +44,13 @@ try:
             if kind == "USER_INPUT":
                 free, pending = False, None
             elif kind == "PLANNER_RESPONSE":
-                calls = [c for c in entry.get("tool_calls") or [] if isinstance(c, dict) and c.get("name") == "ask_question"]
+                calls = [
+                    c for c in entry.get("tool_calls") or []
+                    if isinstance(c, dict) and (
+                        c.get("name") == "ask_question"
+                        or str(c.get("name") or "").endswith((":ask_question", ".ask_question"))
+                    )
+                ]
                 if calls:
                     pending = (calls[-1].get("args") or {}).get("questions") or []
                     if isinstance(pending, str):
@@ -168,7 +174,8 @@ try:
                     last_prompt = text
                 continue
             if entry.get("type") == "USER_INPUT" and isinstance(entry.get("content"), str):
-                last_prompt = entry["content"]
+                match = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", entry["content"], re.S)
+                last_prompt = match.group(1) if match else entry["content"]
                 continue
             if entry.get("type") != "user" or entry.get("isMeta"):
                 continue

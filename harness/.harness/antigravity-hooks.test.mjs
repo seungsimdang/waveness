@@ -234,7 +234,7 @@ test('Antigravity PreToolUse swarm에서 명세 경로와 swarm_model이 일치�
 });
 
 test('Antigravity PreToolUse invoke_subagent에서 swarm_model이 있는 팀 역할 호출은 차단함', () => {
-	const out = runAdapter('pre-tool-subagent', 'enforce-swarm-for-roles', {
+	const out = runAdapter('pre-tool-subagent', 'enforce-swarm-for-team-roles', {
 		toolCall: {
 			id: 'call-subagent-1',
 			name: 'invoke_subagent',
@@ -253,7 +253,7 @@ test('Antigravity PreToolUse invoke_subagent에서 swarm_model이 있는 팀 역
 });
 
 test('Antigravity PreToolUse invoke_subagent에서 일반 서브에이전트(research) 호출은 허용함', () => {
-	const out = runAdapter('pre-tool-subagent', 'enforce-swarm-for-roles', {
+	const out = runAdapter('pre-tool-subagent', 'enforce-swarm-for-team-roles', {
 		toolCall: {
 			id: 'call-subagent-2',
 			name: 'invoke_subagent',
@@ -571,17 +571,31 @@ test('Antigravity 재질문 훅이 ask_question 직접 입력 질문 뒤 수정�
 	});
 });
 
-test('Antigravity hooks.json이 질문 훅 3종을 등록하고 어댑터가 실행할 스크립트가 있음', () => {
+test('Antigravity hooks.json이 Antigravity 적용 훅을 모두 등록하고 어댑터가 실행할 스크립트가 있음', () => {
 	const config = JSON.parse(readFileSync(join(H, '.agents/hooks.json'), 'utf8'))['harness-guards'];
 	const commands = JSON.stringify(config);
 
 	for (const hook of [
+		'require-why-explanation',
+		'require-status-verification',
+		'require-single-best-practice',
 		'require-answer-before-edit',
 		'require-source-before-best-practice-edit',
-		'block-reask-after-free-text-answer'
+		'block-reask-after-free-text-answer',
+		'require-blueprint-before-harness-approval',
+		'block-implementer-new-tests',
+		'confirm-edit-on-report-request',
+		'enforce-swarm-for-team-roles',
+		'require-ask-tool-for-decisions',
+		'verify-swarm-role'
 	]) {
 		assert.ok(commands.includes(hook), hook);
 	}
+
+	assert.ok(
+		Array.isArray(config.PreInvocation) &&
+			config.PreInvocation.some(({ command }) => command.includes('pre-invocation'))
+	);
 
 	assert.ok(
 		config.PreToolUse.some(
@@ -589,4 +603,611 @@ test('Antigravity hooks.json이 질문 훅 3종을 등록하고 어댑터가 실
 				matcher === 'ask_question' && hooks.some(({ command }) => command.includes('pre-tool-ask'))
 		)
 	);
+	assert.ok(
+		config.PreToolUse.some(
+			({ matcher, hooks }) =>
+				matcher === 'invoke_subagent' &&
+				hooks.some(({ command }) => command.includes('pre-tool-subagent'))
+		)
+	);
 });
+
+test('Antigravity 질문 응답 훅이 pre-tool-bash·pre-tool-ask에서는 판정하지 않고 stop에서만 막음', () => {
+	withAgyTranscript([agyUser('왜 이 경로를 씀?')], (transcript, dir) => {
+		const judge = join(dir, 'judge.sh');
+
+		writeFileSync(judge, '#!/bin/sh\ncat >/dev/null\necho \'{"unanswered": "왜 이 경로를 씀?"}\'\n');
+		chmodSync(judge, 0o755);
+
+		const env = { STOP_JUDGE_BIN: judge, TMPDIR: dir };
+
+		assert.equal(
+			runAdapter(
+				'pre-tool-bash',
+				'require-answer-before-edit',
+				{
+					toolCall: { id: 'b1', name: 'run_command', args: { CommandLine: 'git status' } },
+					transcriptPath: transcript,
+					cwd: H
+				},
+				env
+			).decision,
+			'allow'
+		);
+		assert.equal(
+			runAdapter(
+				'pre-tool-bash',
+				'require-answer-before-edit',
+				{
+					toolCall: { id: 'b2', name: 'run_command', args: { CommandLine: 'echo x > a.md' } },
+					transcriptPath: transcript,
+					cwd: H
+				},
+				env
+			).decision,
+			'allow'
+		);
+		assert.equal(
+			runAdapter(
+				'pre-tool-ask',
+				'require-answer-before-edit',
+				{
+					conversationId: 'conv-ask',
+					toolCall: {
+						id: 'q1',
+						name: 'ask_question',
+						args: { questions: [{ question: '진행?', options: ['예'] }] }
+					},
+					transcriptPath: transcript,
+					cwd: H
+				},
+				env
+			).decision,
+			'allow'
+		);
+		assert.equal(
+			runAdapter(
+				'stop',
+				'require-answer-before-edit',
+				{
+					continuationActive: false,
+					lastAssistantMessage: '수정했습니다.',
+					transcriptPath: transcript,
+					cwd: H
+				},
+				env
+			).decision,
+			'continue'
+		);
+	});
+});
+
+test('Antigravity 재질문 훅이 네임스페이스 ask_question·서브에이전트·스웜·Stop 미루기를 차단하고 허용 케이스를 통과시킴', () => {
+	const questions = [
+		{ question: '높이?', options: ['(Recommended) 고정', '부모'], is_multi_select: false }
+	];
+
+	const asked = [
+		agyUser('나머지 질문해'),
+		{
+			type: 'PLANNER_RESPONSE',
+			tool_calls: [{ name: 'default_api:ask_question', args: { questions } }]
+		}
+	];
+
+	const answer = text => ({
+		type: 'GENERIC',
+		content: `Created At: x\nCompleted At: x\nA1: ${text}`
+	});
+
+	withAgyTranscript([...asked, answer('레퍼런스는 확인함?')], transcript => {
+		assert.equal(
+			runAdapter('pre-tool-subagent', 'block-reask-after-free-text-answer', {
+				toolCall: { id: 's1', name: 'invoke_subagent', args: { TypeName: 'research' } },
+				transcriptPath: transcript,
+				cwd: H
+			}).decision,
+			'deny'
+		);
+		assert.equal(
+			runAdapter('pre-tool-swarm', 'block-reask-after-free-text-answer', {
+				toolCall: { id: 'sw1', name: 'swarm', args: { action: 'add', name: 'helper' } },
+				transcriptPath: transcript,
+				cwd: H
+			}).decision,
+			'deny'
+		);
+	});
+
+	withAgyTranscript([agyUser('나머지 진행해')], transcript => {
+		assert.equal(
+			runAdapter('stop', 'block-reask-after-free-text-answer', {
+				continuationActive: false,
+				lastAssistantMessage: '남은 결정은 다음 메시지 후 질문 창으로 묻겠습니다.',
+				transcriptPath: transcript,
+				cwd: H
+			}).decision,
+			'continue'
+		);
+		assert.equal(
+			runAdapter('stop', 'block-reask-after-free-text-answer', {
+				continuationActive: false,
+				lastAssistantMessage: '작업을 완료했습니다.',
+				transcriptPath: transcript,
+				cwd: H
+			}).decision,
+			'allow'
+		);
+	});
+});
+
+test('Antigravity best practice 출처 훅이 pre-tool-bash 쓰기 명령도 조회 전 차단하고 읽기 명령은 허용함', () => {
+	const ask = agyUser('best practice대로 판단해서 처리해');
+
+	withAgyTranscript([ask], transcript => {
+		assert.equal(
+			runAdapter('pre-tool-bash', 'require-source-before-best-practice-edit', {
+				toolCall: { id: 'b1', name: 'run_command', args: { CommandLine: 'git status' } },
+				transcriptPath: transcript,
+				cwd: H
+			}).decision,
+			'allow'
+		);
+		assert.equal(
+			runAdapter('pre-tool-bash', 'require-source-before-best-practice-edit', {
+				toolCall: { id: 'b2', name: 'run_command', args: { CommandLine: 'echo x > a.md' } },
+				transcriptPath: transcript,
+				cwd: H
+			}).decision,
+			'deny'
+		);
+	});
+});
+
+test('Antigravity 청사진 질문 훅이 harness-lab 흐름에서 청사진 없는 승인 질문을 막고 전문·참조가 있으면 허용함', () => {
+	const skillRead = {
+		type: 'PLANNER_RESPONSE',
+		tool_calls: [
+			{ name: 'read_file', args: { Path: join(H, '.agents/skills/harness-lab/SKILL.md') } }
+		]
+	};
+
+	const approvalAsk = (
+		transcriptPath,
+		question = '이 청사진을 적용할까요?',
+		options = ['(Recommended) 승인', '수정']
+	) =>
+		runAdapter('pre-tool-ask', 'require-blueprint-before-harness-approval', {
+			toolCall: {
+				id: 'ask-bp-1',
+				name: 'ask_question',
+				args: { questions: [{ question, options }] }
+			},
+			transcriptPath,
+			cwd: H
+		});
+
+	withAgyTranscript([agyUser('하네스 고쳐줘'), skillRead, agyUser('진행')], transcript => {
+		assert.equal(approvalAsk(transcript).decision, 'deny');
+		assert.equal(approvalAsk(transcript, '범위를 확인해 주세요', ['전체', '일부']).decision, 'allow');
+	});
+
+	withAgyTranscript(
+		[
+			agyUser('하네스 고쳐줘'),
+			skillRead,
+			agyReply('점검 요약\n<harness-plan>{"skill":"harness-lab","changes":[]}</harness-plan>'),
+			agyUser('검토함')
+		],
+		transcript => {
+			assert.equal(approvalAsk(transcript).decision, 'allow');
+		}
+	);
+
+	withAgyTranscript([agyUser('하네스 고쳐줘'), skillRead, agyUser('진행')], (transcript, dir) => {
+		const planFile = join(dir, 'plan.json');
+		const content = JSON.stringify({
+			changes: [{ before_sha256: { '.agents/hooks.json': 'abc' } }]
+		});
+
+		writeFileSync(planFile, content);
+
+		const digest = createHash('sha256').update(content).digest('hex');
+
+		assert.equal(
+			approvalAsk(
+				transcript,
+				`대상: .agents/hooks.json 승인할까요?\n<harness-plan-file path="${planFile}" sha256="${digest}"/>`
+			).decision,
+			'allow'
+		);
+		assert.equal(
+			approvalAsk(
+				transcript,
+				`승인할까요?\n<harness-plan-file path="${planFile}" sha256="${digest}"/>`
+			).decision,
+			'deny'
+		);
+	});
+});
+
+test('Antigravity 구현자 테스트 훅이 swarm SYSTEM_MESSAGE 역할 기준으로 새 테스트 작성과 케이스 증가를 막고 QA·메인은 허용함', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'agy-impl-tests-'));
+
+	try {
+		mkdirSync(join(dir, 'tests/e2e'), { recursive: true });
+		writeFileSync(join(dir, 'tests/e2e/a.spec.ts'), "test('a', () => {});\n");
+
+		const workerTranscript = role => {
+			const transcript = join(dir, `${role}.jsonl`);
+
+			writeFileSync(
+				transcript,
+				`${JSON.stringify({
+					type: 'SYSTEM_MESSAGE',
+					content: `[Message] content=You have just started. Your assignment (recorded on the board as #1 for @${role}):\n.agents/agents/${role}.md`
+				})}\n`
+			);
+
+			return transcript;
+		};
+
+		const writeNewTest = (transcriptPath, filePath = 'tests/perf/new.spec.ts') =>
+			runAdapter('pre-tool-edit', 'block-implementer-new-tests', {
+				toolCall: {
+					id: 'w1',
+					name: 'write_file',
+					args: { Path: join(dir, filePath), Content: "test('x', () => {});\n" }
+				},
+				transcriptPath,
+				cwd: dir
+			});
+
+		for (const role of ['frontend-developer', 'backend-developer', 'bug-fixer']) {
+			const transcript = workerTranscript(role);
+
+			assert.equal(writeNewTest(transcript).decision, 'deny');
+			assert.equal(writeNewTest(transcript, 'src/app/page.tsx').decision, 'allow');
+		}
+
+		assert.equal(
+			runAdapter('pre-tool-edit', 'block-implementer-new-tests', {
+				toolCall: {
+					id: 'e1',
+					name: 'edit_file',
+					args: {
+						Path: join(dir, 'tests/e2e/a.spec.ts'),
+						Target: "test('a', () => {});",
+						Replacement: "test('a', () => {});\ntest('b', () => {});"
+					}
+				},
+				transcriptPath: workerTranscript('frontend-developer'),
+				cwd: dir
+			}).decision,
+			'deny'
+		);
+
+		assert.equal(
+			runAdapter('pre-tool-edit', 'block-implementer-new-tests', {
+				toolCall: {
+					id: 'e2',
+					name: 'edit_file',
+					args: {
+						Path: join(dir, 'tests/e2e/a.spec.ts'),
+						Target: "test('a', () => {});",
+						Replacement: ''
+					}
+				},
+				transcriptPath: workerTranscript('frontend-developer'),
+				cwd: dir
+			}).decision,
+			'allow'
+		);
+
+		assert.equal(writeNewTest(workerTranscript('qa-engineer')).decision, 'allow');
+
+		const mainTranscript = join(dir, 'main.jsonl');
+
+		writeFileSync(mainTranscript, `${JSON.stringify(agyUser('테스트 작성해'))}\n`);
+		assert.equal(writeNewTest(mainTranscript).decision, 'allow');
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('Antigravity 보고 요청 확인 훅이 보고 전용 턴의 소스 편집에는 ask를 반환하고 산출물·실행 지시는 allow함', () => {
+	const editTarget = relPath => transcriptPath =>
+		runAdapter('pre-tool-edit', 'confirm-edit-on-report-request', {
+			toolCall: {
+				id: 'r1',
+				name: 'edit_file',
+				args: { Path: join(H, relPath), Target: 'a', Replacement: 'b' }
+			},
+			transcriptPath,
+			cwd: H
+		});
+
+	withAgyTranscript([agyUser('영향이 어떤지 검토 후 보고해')], transcript => {
+		assert.equal(editTarget('src/app/page.tsx')(transcript).decision, 'ask');
+		assert.equal(editTarget('artifacts/task-team/report.md')(transcript).decision, 'allow');
+	});
+
+	withAgyTranscript([agyUser('검토 후 수정해')], transcript => {
+		assert.equal(editTarget('src/app/page.tsx')(transcript).decision, 'allow');
+	});
+
+	withAgyTranscript(
+		[
+			agyUser('영향이 어떤지 검토 후 보고해'),
+			{
+				type: 'PLANNER_RESPONSE',
+				tool_calls: [
+					{
+						name: 'ask_question',
+						args: { questions: [{ question: '진행?', options: ['수정해', '보고만'] }] }
+					}
+				]
+			},
+			{ type: 'GENERIC', content: 'A1: 수정해' }
+		],
+		transcript => {
+			assert.equal(editTarget('src/app/page.tsx')(transcript).decision, 'allow');
+		}
+	);
+});
+
+test('Antigravity PreToolUse invoke_subagent에서 팀 역할 호출은 차단하고 research·내장 에이전트는 허용함', () => {
+	const denied = runAdapter('pre-tool-subagent', 'enforce-swarm-for-team-roles', {
+		toolCall: {
+			id: 'sub-1',
+			name: 'invoke_subagent',
+			args: { TypeName: firstRole, Prompt: '작업 수행' }
+		},
+		cwd: H
+	});
+
+	assert.equal(denied.decision, 'deny');
+	assert.match(denied.reason, new RegExp(`\\.agents/agents/${firstRole}\\.md`));
+	assert.match(denied.reason, new RegExp(firstRoleModel));
+
+	const allowed = runAdapter('pre-tool-subagent', 'enforce-swarm-for-team-roles', {
+		toolCall: {
+			id: 'sub-2',
+			name: 'invoke_subagent',
+			args: { TypeName: 'research', Prompt: '조사 수행' }
+		},
+		cwd: H
+	});
+
+	assert.equal(allowed.decision, 'allow');
+});
+
+test('Antigravity Stop 결정 질문 훅이 ask_question 없는 결정·승인 질문을 차단하고 응답 후·인용·값 입력은 허용함', () => {
+	const stopDecision = (lastAssistantMessage, transcriptPath) =>
+		runAdapter('stop', 'require-ask-tool-for-decisions', {
+			continuationActive: false,
+			lastAssistantMessage,
+			transcriptPath,
+			cwd: H
+		});
+
+	withAgyTranscript([agyUser('진행해')], transcript => {
+		assert.equal(
+			stopDecision('어느 방식으로 진행할까요?', transcript).decision,
+			'continue'
+		);
+		assert.equal(stopDecision('진행을 승인해 주세요.', transcript).decision, 'continue');
+		assert.equal(
+			stopDecision('사용할 브랜치명을 알려 주세요.', transcript).decision,
+			'allow'
+		);
+		assert.equal(
+			stopDecision('> 어느 방식으로 진행할까요?\n\n인용입니다.', transcript).decision,
+			'allow'
+		);
+	});
+
+	withAgyTranscript(
+		[
+			agyUser('진행해'),
+			{
+				type: 'PLANNER_RESPONSE',
+				tool_calls: [{ name: 'ask_question', args: { questions: [] } }]
+			},
+			{ type: 'GENERIC', content: 'A1: 옵션 A' }
+		],
+		transcript => {
+			assert.equal(stopDecision('어느 방식으로 진행할까요?', transcript).decision, 'allow');
+		}
+	);
+
+	// 새 USER_INPUT(source 생략 포함)이 오면 이전 턴 ask_question 이력이 초기화되어야 함
+	withAgyTranscript(
+		[
+			agyUser('진행해'),
+			{
+				type: 'PLANNER_RESPONSE',
+				tool_calls: [{ name: 'ask_question', args: { questions: [] } }]
+			},
+			{ type: 'GENERIC', content: 'A1: 옵션 A' },
+			agyUser('다음 작업도 확인해')
+		],
+		transcript => {
+			assert.equal(
+				stopDecision('다음 작업도 정해 주세요.', transcript).decision,
+				'continue'
+			);
+		}
+	);
+});
+
+test('Antigravity Stop 완료 주장 훅이 USER_INPUT 완료 요청과 미확인 표현을 차단하고 정상 보고는 허용함', () => {
+	withAgyTranscript(
+		[agyUser('임시 파일 남기지 말고 모두 정리해')],
+		(transcript, dir) => {
+			const agyMock = join(dir, 'agy');
+			const captured = join(dir, 'captured.txt');
+
+			writeFileSync(
+				agyMock,
+				`#!/usr/bin/env python3
+import json, sys
+prompt = sys.argv[sys.argv.index("-p") + 1]
+open(${JSON.stringify(captured)}, "w").write(prompt)
+print(json.dumps({"ok": False, "reason": "미확인 완료 주장입니다."}, ensure_ascii=False))
+`
+			);
+			chmodSync(agyMock, 0o755);
+
+			const env = { PATH: `${dir}:${process.env.PATH}`, TMPDIR: dir };
+
+			assert.equal(
+				runAdapter(
+					'stop',
+					'block-unverified-claims',
+					{
+						continuationActive: false,
+						lastAssistantMessage: '모두 완료했습니다.',
+						transcriptPath: transcript,
+						cwd: H
+					},
+					env
+				).decision,
+				'continue'
+			);
+			assert.ok(readFileSync(captured, 'utf8').includes('임시 파일 남기지 말고 모두 정리해'));
+
+			assert.equal(
+				runAdapter(
+					'stop',
+					'block-unverified-claims',
+					{
+						continuationActive: false,
+						lastAssistantMessage: '임시 파일을 정리했습니다.',
+						transcriptPath: transcript,
+						cwd: H
+					},
+					env
+				).decision,
+				'allow'
+			);
+		}
+	);
+});
+
+test('Antigravity PreInvocation 3종(이유·상태표·best practice)이 턴당 1회만 injectSteps를 주입하고 미매칭은 비워둠', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'agy-preinv-'));
+
+	try {
+		const transcript = join(dir, 'transcript_full.jsonl');
+		const env = { TMPDIR: dir };
+
+		const invoke = (hookName, conversationId) =>
+			runAdapter(
+				'pre-invocation',
+				hookName,
+				{
+					conversationId,
+					invocationNum: 1,
+					transcriptPath: transcript,
+					cwd: H
+				},
+				env
+			);
+
+		// 1. require-why-explanation
+		writeFileSync(transcript, `${JSON.stringify(agyUser('이 파일은 왜 분리함?'))}\n`);
+		const whyFirst = invoke('require-why-explanation', 'c-why');
+
+		assert.equal(whyFirst.terminationBehavior, '');
+		assert.match(whyFirst.injectSteps[0].systemMessage.systemMessage, /판단 근거\/원인/);
+		assert.deepEqual(invoke('require-why-explanation', 'c-why'), {});
+
+		// 2. require-status-verification
+		writeFileSync(transcript, `${JSON.stringify(agyUser('구현 상태를 표로 정리해 줘'))}\n`);
+		const statusFirst = invoke('require-status-verification', 'c-status');
+
+		assert.match(statusFirst.injectSteps[0].systemMessage.systemMessage, /Read\/Grep/);
+		assert.deepEqual(invoke('require-status-verification', 'c-status'), {});
+
+		// 3. require-single-best-practice
+		writeFileSync(transcript, `${JSON.stringify(agyUser('이 경우 best practice가 뭐야?'))}\n`);
+		const bpFirst = invoke('require-single-best-practice', 'c-bp');
+
+		assert.match(bpFirst.injectSteps[0].systemMessage.systemMessage, /권장안 하나/);
+		assert.deepEqual(invoke('require-single-best-practice', 'c-bp'), {});
+
+		// 4. 미매칭 요청은 3종 모두 {} 반환, 새 USER_INPUT이 오면 다시 매칭 시 주입
+		writeFileSync(transcript, `${JSON.stringify(agyUser('파일 저장해'))}\n`);
+		for (const hookName of [
+			'require-why-explanation',
+			'require-status-verification',
+			'require-single-best-practice'
+		]) {
+			assert.deepEqual(invoke(hookName, 'c-none'), {});
+		}
+
+		// transcript에 이미 동일 SYSTEM_MESSAGE가 기록된 경우에도(표시 파일이 없어도) 재주입하지 않음
+		writeFileSync(
+			transcript,
+			`${[
+				agyUser('현재 반영됐는지 확인해'),
+				{
+					type: 'SYSTEM_MESSAGE',
+					content: statusFirst.injectSteps[0].systemMessage.systemMessage
+				}
+			]
+				.map(row => JSON.stringify(row))
+				.join('\n')}\n`
+		);
+
+		assert.deepEqual(invoke('require-status-verification', 'c-status-fresh'), {});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('Antigravity PreToolUse update_steps에서 영어 전용 항목을 차단하고 한글 항목을 허용함', () => {
+	const blocked = runAdapter('pre-tool-todo', 'require-korean-todo', {
+		toolCall: {
+			id: 'call-todo-1',
+			name: 'update_steps',
+			args: {
+				steps: [
+					{ title: 'Switch to develop and inspect delta', status: 'in_progress' },
+					{ title: '테스트 검증', status: 'pending' }
+				]
+			}
+		},
+		cwd: H
+	});
+
+	assert.equal(blocked.decision, 'deny');
+	assert.match(blocked.reason, /Switch to develop and inspect delta/);
+
+	const allowed = runAdapter('pre-tool-todo', 'require-korean-todo', {
+		toolCall: {
+			id: 'call-todo-2',
+			name: 'update_steps',
+			args: {
+				steps: [
+					{ title: 'develop 브랜치 전환 및 변경 확인', status: 'in_progress' },
+					{ title: 'PR 생성', status: 'pending' }
+				]
+			}
+		},
+		cwd: H
+	});
+
+	assert.equal(allowed.decision, 'allow');
+
+	const hooksConfig = JSON.parse(readFileSync(join(H, '.agents/hooks.json'), 'utf8'));
+	const preToolUse = JSON.stringify(hooksConfig['harness-guards'].PreToolUse);
+
+	assert.ok(preToolUse.includes('update_steps'));
+	assert.ok(preToolUse.includes('require-korean-todo'));
+});
+
+
+
+

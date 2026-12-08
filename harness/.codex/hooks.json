@@ -139,6 +139,24 @@
 						"command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/block-reask-after-free-text-answer.sh\""
 					}
 				]
+			},
+			{
+				"matcher": "request_user_input_async",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-blueprint-before-harness-approval.sh\""
+					}
+				]
+			},
+			{
+				"matcher": "update_plan",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-korean-todo.sh\""
+					}
+				]
 			}
 		],
 		"PostToolUse": [
@@ -268,6 +286,10 @@
 					{
 						"type": "command",
 						"command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/delegation-wait.py\""
+					},
+					{
+						"type": "command",
+						"command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/workflow-gate.py\""
 					}
 				]
 			}
@@ -278,6 +300,10 @@
 					{
 						"type": "command",
 						"command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/delegation-wait.py\""
+					},
+					{
+						"type": "command",
+						"command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/workflow-gate.py\""
 					}
 				]
 			}

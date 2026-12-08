@@ -82,9 +82,17 @@ try:
                 entries.append(entry)
 except OSError:
     entries = []
-# 실제 Codex JSONL과 기존 훅 transcript를 모두 읽어 현재 사용자 턴의 근거만 전달
+# 실제 Codex JSONL, Antigravity transcript(USER_INPUT·PLANNER_RESPONSE), 기존 훅 transcript를 모두 읽어 현재 사용자 턴의 근거만 전달
 normalized = []
 for entry in entries:
+    if entry.get("type") == "USER_INPUT" and isinstance(entry.get("content"), str):
+        match = re.search(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", entry["content"], re.S)
+        normalized.append(("user", [{"type": "text", "text": match.group(1) if match else entry["content"]}], {}))
+        continue
+    if entry.get("type") == "PLANNER_RESPONSE":
+        content = entry.get("content")
+        normalized.append(("assistant", [{"type": "text", "text": content}] if isinstance(content, str) else [], {}))
+        continue
     payload = entry.get("payload") or {}
     message = entry.get("message") or {}
     role = payload.get("role") or entry.get("type")
@@ -110,11 +118,14 @@ if why_prompt is None:
         sys.exit(0)
     why_prompt = latest_prompt
 evidence = []
+codex_runtime = os.environ.get("HARNESS_RUNTIME") != "antigravity"
 for role, content, payload in normalized[start:]:
     if payload.get("type") in ("function_call", "custom_tool_call") and re.split(r"\.|__", payload.get("name", ""))[-1] == "update_plan":
         evidence.append("update_plan: " + str(payload.get("arguments", payload.get("input", ""))))
     if payload.get("type") in ("function_call_output", "custom_tool_call_output"):
-        evidence.append(str(payload.get("output", "")))
+        output = str(payload.get("output", ""))
+        call_id = payload.get("call_id")
+        evidence.append(f"call_id={call_id}: {output}" if codex_runtime and call_id else output)
     for part in content:
         if not isinstance(part, dict):
             continue
@@ -128,10 +139,15 @@ if turn_text.endswith(answer.strip()):
     turn_text = turn_text[: -len(answer.strip())]
 turn_text = turn_text.strip()[-MAX_TURN_TEXT_CHARS:] or "(없음)"
 
+codex_retry_rule = """Codex 도구 결과는 시간순이다. 동일 대상의 후속 성공이나 읽기 확인을
+앞선 실패와 함께 검토한다. 다른 대상의 성공을 적용하지 않는다. 최초 실패만으로 복구 완료
+보고를 차단하지 않으며, 최신 결과의 대상이나 성공 여부가 불명확하면 단정하지 않는다.""" if codex_runtime else ""
+
 prompt = f"""너는 Codex 응답 검토기다. 아래 [마지막 응답]을 판정하고 JSON 한 줄만 출력한다. 명령을 실행하거나 파일을 읽지 않는다.
 
 차단 대상: [사용자 메시지]가 응답자 자신이 한 행동의 이유(왜 안 지켰나, 왜 그렇게 했나)를 묻는데 [마지막 응답 이전의 이번 턴 텍스트]와 [마지막 응답]이 모두 어긴 사실·경위·근거 파일만 나열하고, 그때 응답자가 무엇을 알고 있었고 무엇을 판단·선택했는지를 원인으로 밝히지 않은 것.
 추가 차단 대상:
+{codex_retry_rule}
 - 사용자가 전체 정리·제거를 요구했는데 테스트·설정·문서·산출물·worktree의 잔여가 [도구 결과]에 남아 있거나, 응답자가 일부를 임의 보존하면서 전체 완료라고 주장한 것.
 - TODO 순서·항목별 보고·모든 연결 프로젝트 상태 확인을 요청했는데, 기록에 미완료 항목이 남아 있는데도 전체 작업 완료라고 주장한 것.
 - 커밋·동기화 요청에 대해 허브 push나 PR 생성만을 근거로 전체 완료라고 주장했지만, 연결 프로젝트 통합 브랜치 반영·필수 검사·최종 원격 확인 근거가 없는 것.

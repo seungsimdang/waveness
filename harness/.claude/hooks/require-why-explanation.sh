@@ -1,6 +1,6 @@
 #!/bin/sh
 # UserPromptSubmit 훅: 사용자 메시지에 "왜"가 포함되면, 원인 설명을 요구하는 중립적 리마인더를 컨텍스트에 추가
-# 답변이 원인을 담았는지는 Stop의 judge-unverified-claims.sh가 LLM으로 판정함
+# 답변이 원인을 담았는지는 Stop의 block-unverified-claims.sh가 LLM으로 판정함
 
 input=$(cat)
 prompt=$(printf '%s' "$input" | sh "$(dirname "$0")/user-prompt-text.sh")

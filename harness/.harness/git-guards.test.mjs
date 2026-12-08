@@ -59,3 +59,62 @@ test('공용 소스·문서 검사가 작업 트리 대신 인덱스 내용을 �
 		rmSync(fixture, { recursive: true, force: true });
 	}
 });
+
+test('작업 브랜치에서 기준 브랜치 역방향 git merge를 차단하고 정방향 병합은 허용한다', () => {
+	const fixture = mkdtempSync(join(tmpdir(), 'portfolio-git-merge-guard-'));
+	const cleanEnv = {
+		...Object.fromEntries(
+			Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
+		)
+	};
+
+	const runGit = args => {
+		const result = spawnSync('git', args, {
+			cwd: fixture,
+			encoding: 'utf8',
+			env: cleanEnv
+		});
+
+		assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+	};
+
+	const runGuard = (scriptRelPath, command, expectedStatus) => {
+		const result = spawnSync('sh', [join(H, scriptRelPath)], {
+			cwd: fixture,
+			encoding: 'utf8',
+			input: JSON.stringify({ tool_input: { command } }),
+			env: cleanEnv
+		});
+
+		assert.equal(
+			result.status,
+			expectedStatus,
+			`${scriptRelPath} [${command}] status=${result.status}: ${result.stdout}\n${result.stderr}`
+		);
+	};
+
+	try {
+		runGit(['init', '-q', '-b', 'develop']);
+		runGit(['config', 'user.name', 'SeungHyun Lee']);
+		runGit(['config', 'user.email', 'test@example.com']);
+		writeFileSync(join(fixture, 'README.md'), 'init\n');
+		runGit(['add', 'README.md']);
+		runGit(['commit', '-q', '-m', 'chore: init']);
+		runGit(['checkout', '-q', '-b', 'feature/sample']);
+
+		for (const script of ['.claude/hooks/git-safety-guard.sh', '.codex/hooks/git-safety-guard.sh']) {
+			runGuard(script, 'git merge develop', 2);
+			runGuard(script, 'git merge origin/develop --no-edit', 2);
+			runGuard(script, 'git merge --no-ff main', 2);
+			runGuard(script, 'git merge --abort', 0);
+			runGuard(script, 'git rebase develop', 0);
+		}
+
+		runGit(['checkout', '-q', 'develop']);
+		for (const script of ['.claude/hooks/git-safety-guard.sh', '.codex/hooks/git-safety-guard.sh']) {
+			runGuard(script, 'git merge --no-ff feature/sample', 0);
+		}
+	} finally {
+		rmSync(fixture, { recursive: true, force: true });
+	}
+});
