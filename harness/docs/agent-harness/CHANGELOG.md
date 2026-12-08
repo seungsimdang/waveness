@@ -1,5 +1,11 @@
 # 하네스 변경 이력
 
+## 2026-12-08 fix(harness): Codex 승인과 종료 판정 보강
+
+- 승인 전에 채팅 본문에 제시한 청사진의 필수 항목 확인
+- 이유 질문과 확인 질문 구분 및 읽기 금지 판정의 실제 지시 인용 요구
+- 진행 중인 작업과 전체 완료 보고의 불일치 차단 및 질문 도구 기록 대조
+
 ## 2026-12-02 fix(harness): 질문 응답 훅을 Stop 판정만 남기도록 변경
 
 - 대상: Claude·Codex `require-answer-before-edit.sh`, Claude·Codex·Antigravity 훅 등록 3종, 런타임·Antigravity 훅 테스트

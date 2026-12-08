@@ -73,6 +73,25 @@ def is_agy_skill_read(entry):
                 return True
     return False
 
+def codex_blueprint_gaps(text):
+    headings = re.split(r"(?m)^#{2,6}[ \t]+", text)[1:]
+    sections = {}
+    for heading in headings:
+        label, _, body = heading.partition("\n")
+        label = re.sub(r"^Phase [0-7][ \t]*[·.:-][ \t]*", "", label)
+        sections[label.strip()] = body.strip()
+    required = ("하네스 7요소", "사람의 작업 절차", "산출물 계약과 완료 기준", "실행 모드", "Agent 역할표와 선정 이유", "Skill 목록", "Orchestrator 흐름", "테스트 프롬프트")
+    missing = [label for label in required if not re.search(r"[가-힣A-Za-z0-9]", sections.get(label, ""))]
+    for section, labels in (
+        ("하네스 7요소", ("목표", "컨텍스트", "도구", "중간 산출물", "검증", "권한과 승인", "기록과 개선")),
+        ("테스트 프롬프트", ("정상", "애매함", "실패 위험")),
+    ):
+        for label in labels:
+            item = re.search(r"(?m)^[ \t]*(?:\|[ \t]*" + re.escape(label) + r"[ \t]*\||-[ \t]+" + re.escape(label) + r"[ \t]*[:·])([^\n]*)$", sections.get(section, ""))
+            if not item or not re.search(r"[가-힣A-Za-z0-9]", item[1]):
+                missing.append(label)
+    return missing
+
 shown = list(strings(data.get("tool_input")))
 is_agy = antigravity or any(entry.get("type") in ("USER_INPUT", "PLANNER_RESPONSE") for entry in entries)
 is_codex = any(isinstance(entry.get("payload"), dict) and entry["payload"].get("type") in ("message", "function_call", "custom_tool_call") for entry in entries)
@@ -133,12 +152,18 @@ elif is_codex:
         ),
         default=-1,
     )
+    blueprint = ""
     for index in range(start + 1, last_user):
         payload = entries[index].get("payload") or {}
-        if payload.get("type") == "message" and payload.get("role") == "assistant":
+        if payload.get("type") == "message" and payload.get("role") == "assistant" and payload.get("phase") == "final":
             text = payload_text(payload)
-            if text.strip():
-                shown.append(text)
+            if re.search(r"(?m)^#{2,6}[ \t]+[^\n]*청사진", text):
+                blueprint = text
+    missing = codex_blueprint_gaps(blueprint)
+    if missing:
+        sys.stderr.write("Codex 승인 질문 전에 청사진을 채팅 본문에 제시하세요. 누락: " + ", ".join(missing) + "\n아직 편집하지 않았으며 다음 사용자 메시지에서 승인 질문을 띄운다고 안내하세요.\n")
+        sys.exit(2)
+    sys.exit(0)
 else:
     # 뒤에서부터 읽어 최근 사용자 메시지 3개 안의 harness-lab 호출 위치를 찾음
     start = None

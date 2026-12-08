@@ -3312,6 +3312,53 @@ test('Codex 검증 훅이 프로젝트 타입 검사와 실행 가능한 테스�
 	assert.equal(commit(), '');
 });
 
+test('Codex 조회 차단은 실제 사용자 금지 문장에 근거한다', () => {
+	withTmp('codex-read-scope-', tmp => {
+		const gate = resolve(H, '.codex/hooks/workflow-gate.py');
+		const program = [
+			'import runpy, sys',
+			'names = runpy.run_path(sys.argv[1])',
+			'action = {"mutate": False, "command_kind": [["rg"]]}',
+			'assert names["read_restrictions"](["동기화 충돌을 확인해"], action) == []',
+			'assert names["read_restrictions"](["검사기는 파일 읽기나 명령 실행은 하지 않는다."], action) == []',
+			'assert names["read_restrictions"](["설정 파일은 읽지 마"], action) == ["설정 파일은 읽지 마"]',
+			'action["mutate"] = True',
+			'assert names["read_restrictions"](["설정 파일은 읽지 마"], action) == []'
+		].join('\n');
+		const result = spawnSync('python3', ['-c', program, gate], {
+			cwd: tmp, encoding: 'utf8', env
+		});
+		assert.equal(result.status, 0, result.stderr);
+	});
+});
+
+test('Codex 종료 훅은 현재 턴의 진행 중 작업과 전체 완료 보고를 대조한다', () => {
+	withTmp('codex-stop-completion-', tmp => {
+		const transcript = join(tmp, 'transcript.jsonl');
+		const gate = resolve(H, '.codex/hooks/workflow-gate.py');
+		const program = 'import runpy,sys; print(runpy.run_path(sys.argv[1])["open_step_at_completion"](sys.argv[2],sys.argv[3]) or "")';
+		const user = { type: 'user_message', message: '충돌을 수정하고 검사해' };
+		const plan = status => [
+			{ type: 'function_call', name: 'update_plan', call_id: 'plan', arguments: JSON.stringify({ plan: [{ step: 'Hanwha 하네스 검사', status }] }) },
+			{ type: 'function_call_output', call_id: 'plan', output: 'Plan updated' }
+		];
+		const question = { type: 'function_call', name: 'request_user_input_async', call_id: 'question' };
+		const response = accepted => ({ type: 'function_call_output', call_id: 'question', output: JSON.stringify({ accepted }) });
+		const check = (entries, answer = '모두 완료했습니다.') => {
+			writeFileSync(transcript, entries.map(payload => JSON.stringify({ payload })).join('\n'));
+			const result = spawnSync('python3', ['-c', program, gate, transcript, answer], { encoding: 'utf8', env });
+			assert.equal(result.status, 0, result.stderr);
+			return result.stdout.trim();
+		};
+		assert.equal(check([user, ...plan('in_progress')]), 'Hanwha 하네스 검사');
+		assert.equal(check([user, ...plan('in_progress'), question, response(false)]), 'Hanwha 하네스 검사');
+		assert.equal(check([user, ...plan('in_progress'), question, response(true)]), '');
+		assert.equal(check([user, ...plan('in_progress'), ...plan('completed')]), '');
+		assert.equal(check([user, ...plan('in_progress'), user]), '');
+		assert.equal(check([user, ...plan('in_progress')], '모두 완료하지 못했습니다.'), '');
+	});
+});
+
 test('Codex 종료 훅이 별도 작업 트리에서 검사한 최종 커밋의 근거를 찾는다', () => {
 	const fixture = mkdtempSync(join(marks, 'committed-verification-'));
 	const repo = join(fixture, 'main');
@@ -3478,7 +3525,7 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 
 		const codexAssistant = text => ({
 			type: 'response_item',
-			payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }
+			payload: { type: 'message', role: 'assistant', phase: 'final', content: [{ type: 'output_text', text }] }
 		});
 
 		const codexSkillCall = {
@@ -3512,7 +3559,7 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 		assert.equal(answerCheck.status, 0, answerCheck.stderr);
 		assert.equal(answerCheck.stdout.trim(), '');
 
-		const blueprintCheck = entries => {
+		const blueprintCheck = (entries, question = '이 청사진을 적용할까요?', options = ['승인', '취소']) => {
 			writeFileSync(transcript, `${entries.map(entry => JSON.stringify(entry)).join('\n')}\n`);
 
 			return spawnSync('sh', [resolve(H, '.codex/hooks/require-blueprint-before-harness-approval.sh')], {
@@ -3520,7 +3567,7 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 					hook_event_name: 'PreToolUse',
 					tool_name: 'request_user_input_async',
 					tool_input: {
-						questions: [{ question: '이 청사진을 적용할까요?', options: ['승인', '취소'] }]
+						questions: [{ question, options }]
 					},
 					transcript_path: transcript
 				}),
@@ -3528,12 +3575,33 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 			});
 		};
 
-		assert.equal(blueprintCheck([codexUser('하네스 고쳐'), codexSkillCall, codexUser('진행')]).status, 2);
+		const start = [codexUser('하네스 고쳐'), codexSkillCall];
+		const blueprint = [
+			'## 수정 청사진',
+			'### 하네스 7요소',
+			...['목표', '컨텍스트', '도구', '중간 산출물', '검증', '권한과 승인', '기록과 개선'].map(
+				label => '| ' + label + ' | 기존 훅의 역할 확인 |'
+			),
+			...['사람의 작업 절차', '산출물 계약과 완료 기준', '실행 모드', 'Agent 역할표와 선정 이유', 'Skill 목록', 'Orchestrator 흐름'].flatMap(
+				label => ['### ' + label, '기존 Codex 훅을 수정하고 시험합니다.']
+			),
+			'### 테스트 프롬프트',
+			'- 정상: 완성된 청사진 뒤 승인',
+			'- 애매함: 일반 질문',
+			'- 실패 위험: 청사진 누락'
+		].join('\n');
+		assert.equal(blueprintCheck([...start, codexUser('진행')]).status, 2);
+		assert.equal(blueprintCheck(start, blueprint + '\n적용할까요?').status, 2);
+		assert.equal(blueprintCheck(start, '어느 저장소를 확인할까요?', ['Amore', 'waveness']).status, 0);
+		assert.equal(blueprintCheck([...start, codexAssistant(blueprint)]).status, 2);
+		const incomplete = blueprint.replace('### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n', '');
+		const denied = blueprintCheck([...start, codexAssistant(incomplete), codexUser('검토함')]);
+		assert.equal(denied.status, 2);
+		assert.match(denied.stderr, /누락: 실행 모드/);
 		assert.equal(
 			blueprintCheck([
-				codexUser('하네스 고쳐'),
-				codexSkillCall,
-				codexAssistant('요약\n<harness-plan>{"skill":"harness-lab","changes":[]}</harness-plan>'),
+				...start,
+				codexAssistant(blueprint),
 				codexUser('검토함')
 			]).status,
 			0

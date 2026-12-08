@@ -87,8 +87,9 @@ if event != "Stop":
         # 사용자 문장이 없는 보고 전달이면 진행 중인 질문의 표시를 지우지 않고 그대로 둠
         sys.exit(0)
     confirmation_ending = re.search(r"(?:맞지|맞나요|맞습니까|아님|아니냐|아닌가요|했지|했나요|했습니까|됐지|됐나요|됐습니까|끝났지|끝났나요|끝났습니까)[.!?]?\s*$", prompt)
-    # 직접 이유 질문은 앞선 확인 질문의 답변 형식을 이어받지 않음
-    if re.match(r"\s*(?:(?:근데|그런데|그래서)\s*)?(?:왜|어째서)", prompt) and not confirmation_ending:
+    # 인용 뒤 직접 이유 질문은 앞선 확인 질문의 답변 형식을 이어받지 않음
+    direct_question = re.split(r"\s*(?:->|→)\s*", prompt)[-1]
+    if re.match(r"\s*(?:(?:근데|그런데|그래서)\s*)?(?:왜|어째서)", direct_question) and not confirmation_ending:
         clear_mark()
         sys.exit(0)
     keyword = re.search(r"가능|할 수 있|될 수 있|될까|되나|되냐|possible|feasible", prompt, re.I)
