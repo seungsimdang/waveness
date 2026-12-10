@@ -322,6 +322,60 @@ test('oxlint 프로젝트 등록은 경고 차단 oxlint 검사를 생성', () =
 	}
 });
 
+test('oxlint와 oxfmt가 함께 있으면 extra에 oxfmt --check를 자동 등록', () => {
+	const root = fixture();
+
+	try {
+		writeFileSync(
+			join(root, 'package.json'),
+			JSON.stringify({
+				scripts: { prepare: 'husky' },
+				devDependencies: { husky: '9', typescript: '5', oxlint: '1', oxfmt: '0.82.0', vite: '8' }
+			})
+		);
+		installChecks(root);
+		assert.deepEqual(JSON.parse(readFileSync(join(root, '.harness/checks.json'), 'utf8')), {
+			lint: [['pnpm', 'exec', 'oxlint', '--deny-warnings']],
+			typecheck: [['pnpm', 'exec', 'tsc', '-b', '--pretty', 'false']],
+			extra: [['pnpm', 'exec', 'oxfmt', '--check']]
+		});
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('@archlinter/cli가 있으면 extra에 archlint scan --quiet를 자동 등록', () => {
+	const root = fixture();
+
+	try {
+		writeFileSync(
+			join(root, 'package.json'),
+			JSON.stringify({
+				scripts: { prepare: 'husky' },
+				devDependencies: {
+					husky: '9',
+					typescript: '5',
+					oxlint: '1',
+					oxfmt: '0.82.0',
+					'@archlinter/cli': '0.17.1',
+					vite: '8'
+				}
+			})
+		);
+		installChecks(root);
+		assert.deepEqual(JSON.parse(readFileSync(join(root, '.harness/checks.json'), 'utf8')), {
+			lint: [['pnpm', 'exec', 'oxlint', '--deny-warnings']],
+			typecheck: [['pnpm', 'exec', 'tsc', '-b', '--pretty', 'false']],
+			extra: [
+				['pnpm', 'exec', 'oxfmt', '--check'],
+				['pnpm', 'exec', 'archlint', 'scan', '--quiet']
+			]
+		});
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test('새 등록은 strict lint 설정을 생성하고 실제 Git 커밋은 검사 실패 시 거절', () => {
 	const root = fixture();
 

@@ -42,6 +42,10 @@ node "$HUB/bin/harness.mjs" pull .
 
 - commit-msg: `sh .harness/check-scope.sh "$1"`
 - 기존 post-commit·post-merge의 `sh .harness/sync.sh commit`은 호환용이며 새 등록은 필요하지 않음
+- 린터·포매터가 아직 없거나 새로 구성하는 JS/TS 프로젝트는 `Biome`(`@biomejs/biome`)와 `Oxlint + Oxfmt`(`oxlint`, `oxfmt`) 중 어떤 조합을 쓸지 사용자에게 물어 선택한 도구로 설치·설정한다.
+  - `Biome`: `templates/biome.json`을 참고해 설정을 두고, `install-checks.mjs`가 `node .harness/biome-check.mjs check . --error-on-warnings`를 자동 등록한다. 편집 직후 자동 포맷 훅(`.harness/auto-format.mjs`)도 그대로 동작한다.
+  - `Oxlint + Oxfmt`: `templates/oxlintrc.json`·`templates/oxfmtrc.json`을 참고해 설정을 두고, `install-checks.mjs`가 `.harness/checks.json`의 `lint`에 `oxlint --deny-warnings`, `extra`에 `oxfmt --check`를 자동 등록한다. 동기화 하네스 파일(`.harness/`, `.claude/`, `.codex/`, `.agents/`, `docs/`, `artifacts/`, `.github/workflows/harness-verify.yml`)은 린터·포매터 제외 대상에 넣으며, 편집 직후 자동 포맷 훅(`.harness/auto-format.mjs`)도 `oxfmt`를 지원한다.
+- 아키텍처 린터로 `Archlint`(`@archlinter/cli`)를 함께 쓸지 사용자에게 묻는다. 사용하는 경우 `templates/archlint.yaml`을 `.archlint.yaml`로 복사해 동기화 하네스 경로(`.harness/**`, `.claude/**`, `.codex/**`, `.agents/**`)를 제외하고, `install-checks.mjs`가 `.harness/checks.json`의 `extra`에 `archlint scan --quiet`를 자동 등록한다.
 - 프로젝트 규칙에서 통합 브랜치를 확인한 뒤 `node "$HUB/bin/harness-automation.mjs" register . <통합 브랜치>` 실행. 원격 쓰기 권한·브랜치·서버 인증을 검사하고 허브 프로젝트 목록·프로젝트 검사 워크플로·lock의 명시적 브랜치를 함께 준비.
 - 프로젝트와 허브 양쪽 변경을 각각 검증하고 메시지 미리보기·승인 후 커밋·push. 허브 등록만 로컬에 남긴 상태를 연결 완료로 보고하지 않음.
 - push 후 `node "$HUB/bin/harness-automation.mjs" verify-connection .` 실행. 원격 등록과 검사 워크플로 확인에 실패하면 미완료로 보고.

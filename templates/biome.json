@@ -1,0 +1,34 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+	"files": {
+		"includes": [
+			"**",
+			"!.harness",
+			"!.claude",
+			"!.codex",
+			"!.agents",
+			"!.husky",
+			"!docs/agent-contracts",
+			"!docs/agent-harness",
+			"!docs/agent-rules",
+			"!artifacts",
+			"!AGENTS.md",
+			"!CLAUDE.md",
+			"!.github/workflows/harness-verify.yml"
+		]
+	},
+	"formatter": {
+		"enabled": true,
+		"indentStyle": "tab",
+		"lineWidth": 100
+	},
+	"javascript": {
+		"formatter": {
+			"quoteStyle": "single",
+			"trailingCommas": "none"
+		}
+	},
+	"linter": {
+		"enabled": true
+	}
+}

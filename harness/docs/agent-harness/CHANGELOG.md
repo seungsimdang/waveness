@@ -1,5 +1,13 @@
 # 하네스 변경 이력
 
+## 2026-12-10 feat(harness): Oxlint·Oxfmt·Archlint 자동 등록·포맷 지원 및 템플릿 추가
+
+- 대상: `.harness/install-checks.mjs`, `.harness/auto-format.mjs`, `.harness/pre-commit.test.mjs`, `.harness/auto-format.test.mjs`, `skills/waveness-connect/SKILL.md`, `templates/biome.json`, `templates/oxlintrc.json`, `templates/oxfmtrc.json`, `templates/archlint.yaml`
+
+> - `install-checks.mjs`에서 `oxfmt`·`@archlinter/cli` 감지 시 `extra`에 자동 등록
+> - `auto-format.mjs`에 Biome 미설치 시 Oxfmt 기반 편집 직후 자동 포맷 추가
+> - `templates/`에 `biome.json`·`oxlintrc.json`·`oxfmtrc.json`·`archlint.yaml` 기본 템플릿 및 회귀 테스트 추가
+
 ## 2026-12-08 fix(harness): Codex 승인과 종료 판정 보강
 
 - 승인 전에 채팅 본문에 제시한 청사진의 필수 항목 확인

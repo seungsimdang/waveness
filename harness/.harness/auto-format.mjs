@@ -1,4 +1,5 @@
 // 성공한 편집 도구가 지정한 파일만 수정하며 Git 인덱스에는 접근하지 않는다.
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,12 +39,40 @@ const failed = input =>
 	input.tool_response?.isError ||
 	input.tool_response?.success === false;
 
+function formatWithOxfmt(root, local, text) {
+	const oxfmt = resolve(root, 'node_modules/.bin/oxfmt');
+
+	const options = {
+		cwd: root,
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024,
+		timeout: 10_000
+	};
+
+	const scope = spawnSync(oxfmt, ['--check', '--no-error-on-unmatched-pattern', local], options);
+
+	if (scope.error) throw scope.error;
+
+	if (scope.status === 0) return text;
+
+	const formatted = spawnSync(oxfmt, [`--stdin-filepath=${local}`], { ...options, input: text });
+
+	if (formatted.error) throw formatted.error;
+
+	if (formatted.status !== 0)
+		throw new Error((formatted.stderr || formatted.stdout || 'oxfmt 포맷 실패').trim());
+
+	return formatted.stdout;
+}
+
 export function autoFormat(input) {
 	if (failed(input)) return;
 
 	const root = realpathSync(input.cwd ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd());
+	const hasBiome = existsSync(resolve(root, 'node_modules/.bin/biome'));
+	const hasOxfmt = !hasBiome && existsSync(resolve(root, 'node_modules/.bin/oxfmt'));
 
-	if (!existsSync(resolve(root, 'node_modules/.bin/biome'))) return;
+	if (!hasBiome && !hasOxfmt) return;
 
 	const changed = [];
 
@@ -57,7 +86,7 @@ export function autoFormat(input) {
 		if (local === '..' || local.startsWith('../') || isAbsolute(local)) continue;
 
 		const before = readFileSync(path, 'utf8');
-		const after = formatBuffer(root, path, before);
+		const after = hasBiome ? formatBuffer(root, path, before) : formatWithOxfmt(root, local, before);
 
 		if (readFileSync(path, 'utf8') !== before)
 			throw new Error(`동시에 변경된 파일은 덮어쓰지 않습니다: ${file}`);

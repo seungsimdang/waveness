@@ -1,0 +1,22 @@
+{
+	"$schema": "./node_modules/oxfmt/configuration_schema.json",
+	"useTabs": true,
+	"singleQuote": true,
+	"trailingComma": "none",
+	"printWidth": 100,
+	"ignorePatterns": [
+		".harness/**",
+		".claude/**",
+		".codex/**",
+		".agents/**",
+		".husky/**",
+		".github/workflows/harness-verify.yml",
+		"docs/agent-contracts/**",
+		"docs/agent-harness/**",
+		"docs/agent-rules/**",
+		"artifacts/**",
+		"AGENTS.md",
+		"CLAUDE.md",
+		"pnpm-lock.yaml"
+	]
+}
