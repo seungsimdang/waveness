@@ -344,7 +344,7 @@ test('oxlint와 oxfmt가 함께 있으면 extra에 oxfmt --check를 자동 등�
 	}
 });
 
-test('@archlinter/cli가 있으면 extra에 archlint scan --quiet를 자동 등록', () => {
+test('@archlinter/cli가 있으면 lint에 archlint scan --quiet를 함께 자동 등록', () => {
 	const root = fixture();
 
 	try {
@@ -364,13 +364,18 @@ test('@archlinter/cli가 있으면 extra에 archlint scan --quiet를 자동 등�
 		);
 		installChecks(root);
 		assert.deepEqual(JSON.parse(readFileSync(join(root, '.harness/checks.json'), 'utf8')), {
-			lint: [['pnpm', 'exec', 'oxlint', '--deny-warnings']],
-			typecheck: [['pnpm', 'exec', 'tsc', '-b', '--pretty', 'false']],
-			extra: [
-				['pnpm', 'exec', 'oxfmt', '--check'],
+			lint: [
+				['pnpm', 'exec', 'oxlint', '--deny-warnings'],
 				['pnpm', 'exec', 'archlint', 'scan', '--quiet']
-			]
+			],
+			typecheck: [['pnpm', 'exec', 'tsc', '-b', '--pretty', 'false']],
+			extra: [['pnpm', 'exec', 'oxfmt', '--check']]
 		});
+		assert.deepEqual(checkPlan(root).tasks.slice(0, 3), [
+			['pnpm', 'exec', 'oxfmt', '--check'],
+			['pnpm', 'exec', 'oxlint', '--deny-warnings'],
+			['pnpm', 'exec', 'archlint', 'scan', '--quiet']
+		]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

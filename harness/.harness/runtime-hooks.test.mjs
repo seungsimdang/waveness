@@ -196,6 +196,59 @@ for (const tool of ['.claude', '.codex']) {
 		rmSync(join(repo, 'biome.json'));
 		assert.equal(lint('git commit -m "a"'), 0);
 	});
+	test(`${tool} 커밋 훅이 oxlint 경고 차단 옵션과 archlint 함께 실행을 검사한다`, () => {
+		const repo = mkdtempSync(join(marks, 'oxlint-archlint-'));
+		const git = (...args) => spawnSync('git', args, { cwd: repo, env });
+
+		git('init', '-q');
+		git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init');
+		writeFileSync(join(repo, '.gitignore'), 'node_modules/\n');
+		writeFileSync(join(repo, '.oxlintrc.json'), '{}');
+		mkdirSync(join(repo, 'node_modules/.bin'), { recursive: true });
+
+		const oxlint = join(repo, 'node_modules/.bin/oxlint');
+
+		writeFileSync(
+			oxlint,
+			'#!/bin/sh\necho "$@" | grep -q -- --deny-warnings || exit 3\necho "$@" | grep -q -- --no-error-on-unmatched-pattern || exit 4\nfor f; do [ -f "$f" ] && grep -q WARN "$f" && exit 1; done\nexit 0\n'
+		);
+		chmodSync(oxlint, 0o755);
+
+		const lint = (command, cwd = repo) =>
+			run(tool, 'block-lint-warnings-on-commit', { cwd, tool_input: { command } }, cwd).status;
+
+		writeFileSync(join(repo, 'ok.ts'), 'ok\n');
+		git('add', 'ok.ts');
+		assert.equal(lint('git commit -m "a"'), 0);
+		writeFileSync(join(repo, 'bad.ts'), 'WARN\n');
+		git('add', 'bad.ts');
+		assert.equal(lint('git commit -m "a"'), 2);
+		writeFileSync(join(repo, 'bad.ts'), 'ok\n');
+		git('add', 'bad.ts');
+		assert.equal(lint('git commit -m "a"'), 0);
+
+		writeFileSync(join(repo, '.archlint.yaml'), 'rules: {}\n');
+
+		const archlint = join(repo, 'node_modules/.bin/archlint');
+
+		writeFileSync(
+			archlint,
+			'#!/bin/sh\n[ "$1" = "scan" ] && [ "$2" = "--quiet" ] || exit 3\n[ -f archlint.fail ] && exit 1\nexit 0\n'
+		);
+		chmodSync(archlint, 0o755);
+
+		writeFileSync(join(repo, 'archlint.fail'), '1\n');
+		assert.equal(lint('git commit -m "a"'), 2);
+
+		git('reset', '-q', 'ok.ts', 'bad.ts');
+		writeFileSync(join(repo, 'README.md'), 'docs\n');
+		git('add', 'README.md');
+		assert.equal(lint('git commit -m "a"'), 0);
+
+		rmSync(join(repo, 'archlint.fail'));
+		git('add', 'ok.ts');
+		assert.equal(lint('git commit -m "a"'), 0);
+	});
 	test(`${tool} 소스 대시 훅이 앱 위반을 차단하고 정상 소스를 허용한다`, () => {
 		assert.equal(
 			run(tool, 'block-em-dash-in-source', {

@@ -46,13 +46,15 @@ export function defaultChecks(root) {
 				? [exec('next', 'typegen'), exec('tsc', '--noEmit')]
 				: [exec('tsc', '--noEmit')];
 
+	const lintCommands = [lint];
+
+	if (deps['@archlinter/cli']) lintCommands.push(exec('archlint', 'scan', '--quiet'));
+
 	const extra = [];
 
 	if (deps.oxfmt) extra.push(exec('oxfmt', '--check'));
 
-	if (deps['@archlinter/cli']) extra.push(exec('archlint', 'scan', '--quiet'));
-
-	return { lint: [lint], typecheck, extra };
+	return { lint: lintCommands, typecheck, extra };
 }
 
 export function installChecks(root, { replaceReviewedHook = false, activate = false } = {}) {

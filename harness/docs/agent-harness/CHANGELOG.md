@@ -1,5 +1,13 @@
 # 하네스 변경 이력
 
+## 2026-12-11 feat(harness): Archlint·Oxlint 커밋 훅 및 lint 검사 통합
+
+- 대상: `.harness/install-checks.mjs`, `.claude/hooks/block-lint-warnings-on-commit.sh`, `.codex/hooks/block-lint-warnings-on-commit.sh`, `.harness/pre-commit.test.mjs`, `.harness/runtime-hooks.test.mjs`, `skills/waveness-connect/SKILL.md`
+
+> - `install-checks.mjs`에서 `@archlinter/cli` 감지 시 `archlint scan --quiet`를 `extra` 대신 `lint` 배열에 기본 린터와 함께 등록
+> - Claude·Codex `block-lint-warnings-on-commit.sh`에 `.oxlintrc.json(c)` 및 `.archlint.yaml(yml)`(기본 린터와 함께 추가 실행) 지원 추가
+> - `skills/waveness-connect/SKILL.md`에 `package.json` `lint` 스크립트 연결 및 커밋 전 훅 동작 반영
+
 ## 2026-12-10 feat(harness): Oxlint·Oxfmt·Archlint 자동 등록·포맷 지원 및 템플릿 추가
 
 - 대상: `.harness/install-checks.mjs`, `.harness/auto-format.mjs`, `.harness/pre-commit.test.mjs`, `.harness/auto-format.test.mjs`, `skills/waveness-connect/SKILL.md`, `templates/biome.json`, `templates/oxlintrc.json`, `templates/oxfmtrc.json`, `templates/archlint.yaml`
