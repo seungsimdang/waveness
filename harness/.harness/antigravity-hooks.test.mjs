@@ -394,6 +394,22 @@ print(json.dumps({"decision": decision, "evidence": text}, ensure_ascii=False))
 		writeFileSync(transcript, `${JSON.stringify(planEntry)}\n`);
 		assert.equal(editCall(transcript).decision, 'deny');
 
+		// run_command는 pre-tool-bash로 같은 훅을 거치고, 실행 스크립트 경로는 쓰기 대상으로 보지 않음
+		const bashCall = command =>
+			runAdapter(
+				'pre-tool-bash',
+				'require-harness-lab-before-harness-edit',
+				{
+					toolCall: { id: 'call-bash-1', name: 'run_command', args: { CommandLine: command } },
+					transcriptPath: transcript,
+					cwd: project
+				},
+				editEnv
+			).decision;
+
+		assert.equal(bashCall(`node .agents/run.mjs > ${targetRel}`), 'deny');
+		assert.equal(bashCall('node .agents/run.mjs > out.log'), 'allow');
+
 		writeFileSync(transcript, `${JSON.stringify(planEntry)}\n${JSON.stringify(approveEntry)}\n`);
 		assert.equal(editCall(transcript).decision, 'allow');
 

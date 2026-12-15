@@ -48,6 +48,21 @@ def edit_hash(data):
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
+def edit_hashes(data, root):
+    # Claude Code는 Bash 명령 앞의 `cd <작업 폴더> && `를 지운 뒤 훅에 넘기므로, 접두가 없는 명령은 접두를 붙인 형태의 해시도 인정
+    hashes = {edit_hash(data)}
+    args = data.get("tool_input") or {}
+    # Claude Code는 Edit에서 생략한 replace_all을 false로 채워 훅에 넘기므로 false면 키를 뺀 형태의 해시도 인정
+    if data.get("tool_name") == "Edit" and args.get("replace_all") is False:
+        hashes.add(edit_hash({**data, "tool_input": {k: v for k, v in args.items() if k != "replace_all"}}))
+    command = args.get("command")
+    if data.get("tool_name") == "Bash" and isinstance(command, str) and not command.startswith("cd "):
+        for base in {root, os.path.realpath(root)}:
+            prefixed = {**data, "tool_input": {**args, "command": "cd " + base + " && " + command}}
+            hashes.add(edit_hash(prefixed))
+    return hashes
+
+
 def _parse_verdict(raw, text):
     if not raw or not raw.strip():
         return None
@@ -136,9 +151,9 @@ def _matches_planned_change(plan, root, data, targets):
     if plan.get("skill") != "harness-lab" or os.path.realpath(plan.get("root", "")) != os.path.realpath(root):
         return False
     expected_targets = {Path(root, name).resolve() for name in targets}
-    current_edit_hash = edit_hash(data)
+    current_edit_hashes = edit_hashes(data, root)
     for change in plan.get("changes", []):
-        if change.get("edit_sha256") != current_edit_hash:
+        if change.get("edit_sha256") not in current_edit_hashes:
             continue
         files = change.get("before_sha256", {})
         if {Path(root, name).resolve() for name in files} != expected_targets:
@@ -182,7 +197,8 @@ def approved_change(entries, root, data, targets):
         # 도구 결과 항목은 사용자 쪽 기록이지만 본문이 비어 있어 승인 판정 대상이 아님
         if role != "user" or not text.strip():
             continue
-        if text.lstrip().startswith(("<hook_prompt", "<agent-message", "<task-notification>", "<system-reminder>")):
+        # 중단 표시와 사용자가 직접 실행한 명령 기록은 답변이 아니므로 판정하지 않음
+        if text.lstrip().startswith(("<hook_prompt", "<agent-message", "<task-notification>", "<system-reminder>", "[Request interrupted", "<bash-input>", "<bash-stdout>", "<bash-stderr>", "<command-name>", "<local-command-")):
             continue
         answer = re.fullmatch(r"\s*<send_user_message_question_reply>\s*(.*?)\s*</send_user_message_question_reply>\s*", text, re.S)
         if answer:
