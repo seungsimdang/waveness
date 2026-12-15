@@ -8,7 +8,7 @@
 input=$(cat)
 
 printf '%s' "$input" | HOOK_SCRIPT="$0" python3 -c '
-import json, os, re, sys
+import json, os, re, shlex, sys
 
 BASH_WRITE = re.compile(
     r"\bsed\s+(-\w+\s+)*-i|\btee\b|(^|[\s;&|(])(cp|mv|rm|mkdir|touch)\s"
@@ -36,9 +36,11 @@ except OSError:
 
 include = [r for r in rules if not r.startswith("!")]
 exclude = [r[1:] for r in rules if r.startswith("!")]
+args = data.get("tool_input") or {}
+cwd = root
 
 def relative(path):
-    path = os.path.relpath(os.path.join(root, path), root) if not os.path.isabs(path) else os.path.relpath(path, root)
+    path = os.path.relpath(os.path.realpath(os.path.join(cwd, path)), os.path.realpath(root))
     # worktree 안 파일은 저장소 기준 경로로 판정
     parts = path.split(os.sep)
     if parts[:2] == [".claude", "worktrees"] and len(parts) > 3:
@@ -52,7 +54,6 @@ def harness(path):
     return any(hits(r, path) for r in include) and not any(hits(r, path) for r in exclude)
 
 tool = data.get("tool_name")
-args = data.get("tool_input") or {}
 
 if tool == "apply_patch":
     targets = [relative(path) for path in re.findall(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", str(args.get("command") or ""), re.M)]
@@ -69,6 +70,16 @@ elif tool == "Bash":
         sys.path.insert(0, os.path.join(root, ".harness"))
         from bash_write_targets import bash_targets, fallback_paths
         found = bash_targets(command)
+        if found is not None:
+            prefix = re.match(r"^\s*cd\s+((?:\x27[^\x27]*\x27|\"[^\"]*\"|[^\s;&|]+))\s*&&\s*", command)
+            remainder = command[prefix.end():] if prefix else command
+            if re.fullmatch(r"\s*cp(?:\s+[-\w./~]+)+\s*", remainder):
+                if prefix:
+                    directory = shlex.split(prefix.group(1))[0]
+                    if os.path.isabs(directory) and not re.search(r"[$`*?\[\]]", directory):
+                        cwd = os.path.realpath(directory)
+                elif args.get("workdir"):
+                    cwd = os.path.abspath(os.path.join(data.get("cwd") or root, args["workdir"]))
         if found is None:
             found = fallback_paths(command)
     except Exception:

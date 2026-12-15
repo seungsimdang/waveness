@@ -93,6 +93,10 @@ def state_file(root, session):
         os.replace(temp, path)
 
 
+def async_state(session):
+    return state_file(Path('/__codex_workflow_async__'), session)
+
+
 def common_git_dir(root):
     return Path(os.fsdecode(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')).rstrip('\n')).resolve()
 
@@ -502,6 +506,8 @@ def hook(data):
             if event == 'SessionEnd':
                 state.clear()
                 state.update(checks={}, prompts=[])
+                with async_state(session) as (async_checks, _):
+                    async_checks.clear()
                 with state_file(common_git_dir(root), session) as (shared, _):
                     shared.pop('committed_candidates', None)
                 return
@@ -521,9 +527,29 @@ def hook(data):
     if event in ('PostToolUse', 'PostToolUseFailure'):
         if not call_id:
             return
+        response = data.get('tool_response')
+        if action['tool'] == 'write_stdin' and isinstance(tool_input, dict) and type(tool_input.get('session_id')) is int:
+            key = str(tool_input['session_id'])
+            completed = event == 'PostToolUseFailure' or isinstance(response, dict) and type(response.get('exit_code')) is int and not response.get('session_id')
+            with async_state(session) as (async_checks, _):
+                pending = async_checks.get('sessions', {}).pop(key, None) if completed else None
+            if pending and event == 'PostToolUse' and response['exit_code'] == 0:
+                target, before, kinds, generation, commit_ticket = pending
+                target = Path(target)
+                with state_file(target, session) as (state, _):
+                    after, _ = workspace(target)
+                    if before == after:
+                        finish_check(state, kinds, generation, after)
+                        finish_commit_check(target, session, kinds, commit_ticket)
+            return
         with state_file(root, session) as (state, _):
             pending = state.get('pending', {}).pop(call_id, None)
-            response = data.get('tool_response')
+            if pending and event == 'PostToolUse' and isinstance(response, dict) and type(response.get('session_id')) is int and response.get('exit_code') is None:
+                with async_state(session) as (async_checks, _):
+                    sessions = async_checks.setdefault('sessions', {})
+                    sessions[str(response['session_id'])] = [str(root), *pending]
+                    if len(sessions) > 64:
+                        sessions.pop(next(iter(sessions)))
             if pending and event == 'PostToolUse' and isinstance(response, dict) and type(response.get('exit_code')) is int and response['exit_code'] == 0 and not response.get('session_id'):
                 before, kinds, generation, *commit_ticket = pending
                 after, _ = workspace(root)

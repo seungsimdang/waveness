@@ -1014,6 +1014,10 @@ test('Antigravity Stop 결정 질문 훅이 ask_question 없는 결정·승인 �
 		);
 		assert.equal(stopDecision('진행을 승인해 주세요.', transcript).decision, 'continue');
 		assert.equal(
+			stopDecision('진행을 승인해 주세요. 다음 메시지 후 질문 창으로 묻겠습니다.', transcript).decision,
+			'allow'
+		);
+		assert.equal(
 			stopDecision('사용할 브랜치명을 알려 주세요.', transcript).decision,
 			'allow'
 		);
@@ -1222,6 +1226,56 @@ test('Antigravity PreToolUse update_steps에서 영어 전용 항목을 차단�
 
 	assert.ok(preToolUse.includes('update_steps'));
 	assert.ok(preToolUse.includes('require-korean-todo'));
+});
+
+test('Antigravity swarm 구현 작업자 승인 검사가 질문 창 없는 병렬 추가를 차단한다', () => {
+	const front = count => ({
+		action: 'add',
+		name: 'frontend-developer',
+		brief: `작업자 수: ${count}\n구현`
+	});
+
+	const decide = (args, rows) =>
+		withAgyTranscript(
+			rows,
+			transcript =>
+				runAdapter('pre-tool-swarm', 'require-approval-for-parallel-implementers', {
+					toolCall: { id: 'sw-now', name: 'swarm', args },
+					transcriptPath: transcript,
+					cwd: H
+				}).decision
+		);
+
+	const asked = [
+		agyUser('구현해'),
+		{
+			type: 'PLANNER_RESPONSE',
+			tool_calls: [
+				{ name: 'ask_question', args: { questions: [{ question: '구현 작업자 2명 병렬로 나눌까요?' }] } }
+			]
+		},
+		{ type: 'GENERIC', content: 'Created At: x\nCompleted At: x\nA1: 예' }
+	];
+
+	const added = args => ({
+		type: 'PLANNER_RESPONSE',
+		tool_calls: [{ id: 'sw-before', name: 'swarm', args }]
+	});
+
+	assert.equal(decide(front(2), [...asked, added({ ...front(2), name: 'backend-developer' })]), 'allow');
+	assert.equal(decide(front(1), [agyUser('구현해'), added({ ...front(1), name: 'bug-fixer' })]), 'deny');
+	assert.equal(decide(front(3), [agyUser('ㄱㄱ')]), 'deny');
+	assert.equal(decide({ action: 'add', name: 'code-reviewer', brief: '리뷰' }, [agyUser('리뷰해')]), 'allow');
+
+	const denied = { type: 'GENERIC', status: 'ERROR', error: 'tool call denied by pre-tool hook: 차단' };
+
+	const done = { type: 'GENERIC', status: 'DONE', content: 'x' };
+
+	const fixer = added({ ...front(1), name: 'bug-fixer' });
+
+	assert.equal(decide(front(1), [agyUser('구현해'), fixer, denied]), 'allow');
+	assert.equal(decide(front(1), [agyUser('구현해'), fixer, done]), 'deny');
+	assert.equal(decide(front(1), [agyUser('구현해'), fixer, { ...denied, error: 'timeout' }]), 'deny');
 });
 
 

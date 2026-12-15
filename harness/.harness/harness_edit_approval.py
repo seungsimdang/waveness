@@ -9,6 +9,11 @@ from pathlib import Path
 def message(entry):
     if entry.get("isMeta"):
         return None, ""
+    # 작업 중에 보낸 사용자 메시지는 user 항목이 아니라 queued_command 첨부로 남음
+    attachment = entry.get("attachment")
+    if entry.get("type") == "attachment" and isinstance(attachment, dict) and attachment.get("type") == "queued_command":
+        prompt = attachment.get("prompt")
+        return "user", prompt if isinstance(prompt, str) else ""
     # 도구 거부·오류 결과는 toolUseResult가 문자열이라 dict일 때만 질문 창 답으로 취급
     result = entry.get("toolUseResult")
     answers = result.get("answers") if isinstance(result, dict) else None

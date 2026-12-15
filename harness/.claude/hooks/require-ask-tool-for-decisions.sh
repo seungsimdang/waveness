@@ -83,6 +83,10 @@ text = re.sub(r"```.*?```", "", answer, flags=re.S)
 text = re.sub(r"`[^`\n]*`", "", text)
 text = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith(">"))
 
+# 질문을 다음 메시지로 미루는 응답은 block-reask-after-free-text-answer.sh stop 모드가 단독 판정
+if re.search(r"(다음|이후).{0,30}(메시지|메세지|턴).{0,40}(묻|여쭙|여쭤|질문)(?!\s*(?:없이|하지 않))", text):
+    sys.exit(0)
+
 # 번호·이름·경로처럼 값을 입력받는 요청은 고를 선택지가 없어 결정 질문에서 뺌
 text = re.sub(r"(번호|이름|브랜치명|경로|주소|값|ID|링크)(\s*\([^)]*\))?(을|를)\s?알려\s?주세요", "", text)
 if not re.search(

@@ -1745,6 +1745,7 @@ test('결정 질문 경로 훅이 질문 창 없이 텍스트로 쓴 결정 질�
 		assert.equal(decide(question, prompt, denied), 'block');
 		assert.equal(decide(question, answered, prompt), 'block');
 		assert.equal(decide('남은 결정은 다음 메시지 후 질문 창으로 여쭙겠습니다.', prompt), 'allow');
+		assert.equal(decide('승인해 주시면 적용합니다. 다음 메시지 후 질문 창으로 묻겠습니다.', prompt), 'allow');
 		assert.equal(decide('어느 쪽으로 진행할지 다음 문장에 알려 주세요.', prompt), 'block');
 		assert.equal(decide('오류 메시지를 알려 주세요.', prompt), 'allow');
 		assert.equal(decide('> 어느 쪽으로 할까요?\n\n인용한 질문에 답합니다.', prompt), 'allow');
@@ -2632,6 +2633,19 @@ test('하네스 편집 승인 판정은 문자열 도구 결과를 질문 창 �
 	assert.equal(run.stdout.trim(), "('user', 'ㄱㄱ')");
 });
 
+test('하네스 편집 승인 판정은 작업 중 보낸 사용자 메시지(queued_command 첨부)를 사용자 답으로 읽는다', () => {
+	const script =
+		'import sys; sys.path.insert(0, sys.argv[1]); from harness_edit_approval import message; print(message({"type": "attachment", "attachment": {"type": "queued_command", "prompt": "ㄱㄱ", "origin": {"kind": "human"}}}))';
+
+	const run = spawnSync('python3', ['-c', script, resolve(H, '.harness')], {
+		encoding: 'utf8',
+		env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
+	});
+
+	assert.equal(run.status, 0, run.stderr);
+	assert.equal(run.stdout.trim(), "('user', 'ㄱㄱ')");
+});
+
 test('하네스 편집은 승인된 전체 경로·파일 상태·편집 내용이 일치할 때만 허용', () => {
 	const project = mkdtempSync(join(marks, 'harness-lab-'));
 
@@ -2878,6 +2892,17 @@ else:
 	assert.equal(run('node .codex/run.mjs check --write src/a.ts > out.log'), 0);
 	assert.equal(run('sh .claude/hooks/new.sh > out.log'), 0);
 	assert.equal(run('node .codex/run.mjs > .claude/hooks/new.sh'), 2);
+	assert.equal(run('cp new.sh .claude/hooks/new.sh'), 2);
+	const workdirCall = (command, workdir) =>
+		call([], { ...bash, tool_input: { command, workdir } }).status;
+
+	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', join(project, 'other')), 0);
+	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', project), 2);
+	assert.equal(workdirCall(`cd ${project} && cp new.sh .claude/hooks/new.sh`, join(project, 'other')), 2);
+	assert.equal(run(`cd "${join(project, 'other')}" && cp new.sh .claude/hooks/new.sh`), 0);
+	assert.equal(run(`cd "${project}" && cp new.sh .claude/hooks/new.sh`), 2);
+	assert.equal(run(`cd "${join(project, 'other')}" && cd "${project}" && cp new.sh .claude/hooks/new.sh`), 2);
+	assert.equal(run(`cd "${join(project, 'other')}" && git -C "${project}" rm .claude/hooks/new.sh`), 2);
 	assert.equal(run('cp new.sh .claude/hooks/new.sh'), 2);
 	// 따옴표 안 >는 리다이렉트가 아님, -c 뒤 셸 코드와 따옴표로 감싼 대상의 리다이렉트는 판정
 	assert.equal(run('grep -n ">>" .claude/hooks/new.sh'), 0);
@@ -3366,6 +3391,7 @@ test('Codex 결정 질문 Stop 훅은 이전 질문에 답했어도 새 승인 �
 		assert.equal(decide('승인해 주신 변경을 반영했습니다.', [prompt, reply]), 'allow');
 		assert.equal(decide(approval, [reply, prompt]), 'block');
 		assert.equal(decide(approval, [prompt], true), 'allow');
+		assert.equal(decide(`${approval} 다음 메시지 후 질문 창으로 묻겠습니다.`, [prompt]), 'allow');
 
 		const config = JSON.parse(readFileSync(resolve(H, '.codex/hooks.json'), 'utf8'));
 
@@ -3960,5 +3986,141 @@ test('Claude·Codex 훅 설정에 require-korean-todo가 등록돼 있다', () =
 	assert.ok(claudePre.includes('require-korean-todo.sh'));
 	assert.ok(codexPre.includes('update_plan'));
 	assert.ok(codexPre.includes('require-korean-todo.sh'));
+});
+
+test('구현 작업자 승인 훅이 선언 누락·선언 초과·질문 창 없는 병렬 스폰을 차단한다', () => {
+	const fixture = mkdtempSync(join(tmpdir(), 'parallel-implementers-'));
+
+	try {
+		const transcript = join(fixture, 'transcript.jsonl');
+
+		const decide = (tool, tool_input, entries) => {
+			writeFileSync(transcript, entries.map(entry => JSON.stringify(entry)).join('\n'));
+
+			return run(tool, 'require-approval-for-parallel-implementers', {
+				tool_input,
+				transcript_path: transcript,
+				tool_use_id: 'now'
+			}).status;
+		};
+
+		const user = { type: 'user', message: { content: '구현해' } };
+
+		const ask = (question, answer) => ({
+			type: 'user',
+			message: { content: [{ type: 'tool_result', content: 'answered' }] },
+			toolUseResult: {
+				questions: [{ question, options: [{ label: '예', description: '' }] }],
+				answers: { [question]: answer }
+			}
+		});
+
+		const front = count => ({
+			subagent_type: 'frontend-developer',
+			prompt: `작업자 수: ${count}\n구현`
+		});
+
+		const spawned = input => ({
+			type: 'assistant',
+			message: { content: [{ type: 'tool_use', id: 'before', name: 'Agent', input }] }
+		});
+
+		const approved = ask('구현 작업자 2명 병렬로 나눌까요?', '예');
+
+		assert.equal(decide('.claude', front(2), [user, approved, spawned(front(2))]), 0);
+		assert.equal(decide('.claude', front(1), [user, spawned(front(1))]), 2);
+		assert.equal(decide('.claude', front(3), [{ type: 'user', message: { content: 'ㄱㄱ' } }]), 2);
+		assert.equal(decide('.claude', front(2), [user, ask('작업자 2명 병렬?', '아니요, 한 명으로')]), 2);
+		assert.equal(decide('.claude', { subagent_type: 'bug-fixer', prompt: '수정' }, [user]), 2);
+		assert.equal(decide('.claude', { subagent_type: 'code-reviewer', prompt: '리뷰' }, [user]), 0);
+		assert.equal(decide('.claude', front(1), [spawned(front(1)), user]), 0);
+
+		const result = (id, is_error) => ({
+			type: 'user',
+			message: { content: [{ type: 'tool_result', tool_use_id: id, is_error, content: 'PreToolUse:Agent hook error' }] }
+		});
+
+		assert.equal(decide('.claude', front(1), [user, spawned(front(1)), result('before', true)]), 0);
+		assert.equal(decide('.claude', front(1), [user, spawned(front(1)), result('before', false)]), 2);
+		assert.equal(decide('.claude', front(1), [user, spawned(front(1)), result('other', true)]), 2);
+
+		const call = (name, args, id) => ({
+			payload: { type: 'function_call', name, call_id: id, arguments: JSON.stringify(args) }
+		});
+
+		const codexUser = {
+			payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '구현해' }] }
+		};
+
+		const reply = (id, answer) => ({
+			payload: {
+				type: 'message',
+				role: 'user',
+				content: [
+					{
+						type: 'input_text',
+						text: `<send_user_message_question_reply>${JSON.stringify([
+							{ questionItemId: JSON.stringify(['q', id, 0]), answer }
+						])}`
+					}
+				]
+			}
+		});
+
+		const codexFront = (count, note = '구현') => ({
+			agent_type: 'frontend-developer',
+			message: `작업자 수: ${count}\n${note}`
+		});
+
+		const codexAsk = call(
+			'request_user_input_async',
+			{ questions: [{ question: '구현 작업자 2명 병렬로 나눌까요?' }] },
+			'q1'
+		);
+
+		assert.equal(
+			decide('.codex', codexFront(2), [
+				codexUser,
+				codexAsk,
+				reply('q1', '예'),
+				call('spawn_agent', codexFront(2), 's1')
+			]),
+			0
+		);
+		assert.equal(
+			decide('.codex', codexFront(1), [
+				codexUser,
+				call('spawn_agent', codexFront(1, '다른 범위'), 's1')
+			]),
+			2
+		);
+		assert.equal(
+			decide('.codex', codexFront(1), [codexUser, call('spawn_agent', codexFront(1), 's1')]),
+			0
+		);
+		assert.equal(
+			decide('.codex', { agent_type: 'code-reviewer', message: '리뷰' }, [codexUser]),
+			0
+		);
+
+		const output = (id, text) => ({ payload: { type: 'function_call_output', call_id: id, output: text } });
+
+		const other = codexFront(1, '다른 범위');
+
+		assert.equal(
+			decide('.codex', codexFront(1), [
+				codexUser,
+				call('spawn_agent', other, 's1'),
+				output('s1', 'Tool call blocked by PreToolUse hook: 차단')
+			]),
+			0
+		);
+		assert.equal(
+			decide('.codex', codexFront(1), [codexUser, call('spawn_agent', other, 's1'), output('s1', 'error: failed')]),
+			2
+		);
+	} finally {
+		rmSync(fixture, { recursive: true, force: true });
+	}
 });
 
