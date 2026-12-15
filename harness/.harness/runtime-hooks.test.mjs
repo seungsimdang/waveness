@@ -9,6 +9,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync
 } from 'node:fs';
@@ -648,6 +649,39 @@ test('클로드 에이전트 실행 훅이 fork 스폰과 worktree 진입, 격�
 	}
 });
 
+test('위임 지시문이 git 무시 대상 파일을 절대경로 없이 상대 경로로만 넘기면 차단한다', () => {
+	const fixture = realpathSync(mkdtempSync(join(tmpdir(), 'portfolio-ignored-path-')));
+
+	try {
+		spawnSync('git', ['init', '-q'], { cwd: fixture, env });
+		mkdirSync(join(fixture, 'ref'), { recursive: true });
+		writeFileSync(join(fixture, '.gitignore'), '*.pdf\n');
+		writeFileSync(join(fixture, 'ref', 'manual.pdf'), 'pdf');
+		writeFileSync(join(fixture, 'ref', 'note.md'), 'note');
+
+		const spawn = (tool, tool_input) =>
+			run(tool, 'require-abs-path-for-ignored', { tool_input }, fixture).status;
+		const isolated = prompt => ({ prompt, isolation: 'worktree' });
+
+		for (const tool of ['.claude', '.codex']) {
+			assert.equal(spawn(tool, isolated('ref/manual.pdf를 읽어라')), 2);
+			assert.equal(
+				spawn(tool, isolated(`${join(fixture, 'ref', 'manual.pdf')}를 읽어라(ref/manual.pdf)`)),
+				0
+			);
+			assert.equal(spawn(tool, isolated('ref/note.md를 읽어라')), 0);
+			assert.equal(spawn(tool, isolated('ref/new.pdf를 만들어라')), 0);
+		}
+
+		// Claude는 격리 없는 스폰을 통과시키고, Codex·Antigravity 경로는 격리 필드 없이도 검사함
+		assert.equal(spawn('.claude', { prompt: 'ref/manual.pdf를 읽어라' }), 0);
+		assert.equal(spawn('.codex', { message: 'ref/manual.pdf를 읽어라' }), 2);
+		assert.equal(spawn('.codex', { brief: '`ref/manual.pdf`를 읽어라' }), 2);
+	} finally {
+		rmSync(fixture, { recursive: true, force: true });
+	}
+});
+
 test('클로드 스폰 도구 선언 훅이 선언 누락과 정의에 없는 도구를 차단한다', () => {
 	const fixture = mkdtempSync(join(tmpdir(), 'portfolio-agent-tools-'));
 
@@ -922,6 +956,52 @@ for (const tool of ['.claude', '.codex']) {
 
 			assert.ok(seen.includes('B는 불가능합니다. 후속 문맥입니다.'));
 			assert.ok(seen.includes('[검사 후보 주변 문맥]'));
+		} finally {
+			rmSync(marks, { recursive: true, force: true });
+		}
+	});
+
+	test(`${tool} 확인 질문 훅도 첫머리 판정 뒤에서 판정을 다시 쪼갠 응답을 막는다`, () => {
+		const marks = mkdtempSync(join(tmpdir(), 'portfolio-confirmation-split-'));
+
+		// 실제 LLM 대신 판정 결과를 고정한 스크립트를 판정기로 씀
+		const judge = (name, output) => {
+			const path = join(marks, `judge-${name}.sh`);
+
+			writeFileSync(path, `#!/bin/sh\ncat >"${marks}/seen"\n${output}\n`);
+			chmodSync(path, 0o755);
+
+			return path;
+		};
+
+		const splitJudge = judge('split', `echo '{"ask": true, "split": true}'`);
+		const keepJudge = judge('keep', `echo '{"ask": true, "split": false}'`);
+
+		try {
+			const answer = (judgeBin, message) => {
+				const hook = input =>
+					spawnSync('sh', [resolve(H, tool, 'hooks', 'require-feasibility-verdict.sh')], {
+						input: JSON.stringify({ session_id: 's1', ...input }),
+						encoding: 'utf8',
+						cwd: H,
+						env: { ...env, TMPDIR: marks, STOP_JUDGE_BIN: judgeBin }
+					});
+
+				hook({ hook_event_name: 'UserPromptSubmit', prompt: '한계가 있는데 강제 가능한 것 맞음?' });
+
+				const { stdout } = hook({ hook_event_name: 'Stop', last_assistant_message: message });
+
+				hook({ hook_event_name: 'Stop', last_assistant_message: message, stop_hook_active: true });
+
+				return stdout;
+			};
+
+			const split = '아니요. 정확히는 일부만 강제할 수 있습니다.';
+
+			assert.equal(JSON.parse(answer(splitJudge, split)).decision, 'block');
+			assert.ok(JSON.parse(answer(splitJudge, split)).reason.includes('다시 쪼갰습니다'));
+			assert.equal(answer(keepJudge, split), '');
+			assert.equal(answer(splitJudge, '아니요. 라벨을 바꿔 쓰면 놓칠 수 있습니다.'), '');
 		} finally {
 			rmSync(marks, { recursive: true, force: true });
 		}
@@ -2219,8 +2299,10 @@ for (const tool of ['.claude', '.codex']) {
 		assert.equal(decide('D16 답변 기록해', stop, unanswered, []).called, false);
 
 		// 답변 요구 지시도 판정기에 넘김
-		assert.equal(decide('확인하고 다시 답변해', stop, unanswered).result, 'block');
-		assert.equal(decide('설명해', stop, unanswered).result, 'block');
+		assert.equal(decide('확인하고 다시 답변해', stop, `echo '{"unanswered": "확인하고 다시 답변해"}'`).result, 'block');
+		assert.equal(decide('설명해', stop, `echo '{"unanswered": "설명해"}'`).result, 'block');
+		assert.equal(decide('승인해도 될까요?', stop, `echo '{"unanswered": "제가 한 질문인가요?"}'`).result, 'allow');
+		assert.equal(decide('승인', stop, unanswered, undefined, undefined, [{ type: 'attachment', attachment: { type: 'queued_command', prompt: '<hook_prompt>제가 한 질문인가요?</hook_prompt>' } }]).called, false);
 		// 작업 뒤 결과 보고를 요구하는 지시는 판정기를 부르지 않음
 		assert.equal(
 			decide('메모리 업데이트하고 훅으로 강제할 수 있는지 검토 후 보고해', stop, unanswered).called,
@@ -2563,6 +2645,10 @@ test('하네스 편집은 승인된 전체 경로·파일 상태·편집 내용�
 		join(project, '.harness/judge_command.py'),
 		readFileSync(join(H, '.harness/judge_command.py'))
 	);
+	writeFileSync(
+		join(project, '.harness/bash_write_targets.py'),
+		readFileSync(join(H, '.harness/bash_write_targets.py'))
+	);
 
 	const file = join(project, '.claude/hooks/new.sh');
 
@@ -2621,6 +2707,8 @@ if "${mode}" == "agy":
 else:
     request = json.load(sys.stdin)
 text = request["user_reply"]
+if text.startswith(("[Request interrupted", "<bash-")):
+    sys.exit(1)
 if text in ["승인", "ㅇㅇ 적용해", "ㅇㅇ 그렇게 해", "- test-plan 승인"]:
     decision = "approve"
 elif text == "승인 취소":
@@ -2662,6 +2750,16 @@ else:
 	const approved = [blueprint(), message('user', '승인')];
 
 	assert.equal(call(approved).status, 0);
+	// 계획과 승인 사이의 중단 표시·직접 실행 명령 기록은 판정기로 보내지 않아 판정기 실패가 승인을 끊지 않음
+	assert.equal(
+		call([
+			blueprint(),
+			message('user', '[Request interrupted by user for tool use]'),
+			message('user', '<bash-input>ls</bash-input>'),
+			message('user', '승인')
+		]).status,
+		0
+	);
 
 	// 계획 파일 참조는 파일 해시가 맞을 때만 계획으로 인정
 	const planFile = join(project, 'plan.json');
@@ -2726,7 +2824,110 @@ else:
 		0
 	);
 	assert.equal(call([...approved, blueprint()]).status, 0);
+
+	// Claude Code가 지운 `cd <작업 폴더> && ` 접두는 계획 해시와 대조할 때 다시 붙여 봄
+	const bash = {
+		...data,
+		tool_name: 'Bash',
+		tool_input: { command: 'cp new.sh .claude/hooks/new.sh', description: '복사' }
+	};
+	const prefixed = {
+		...bash,
+		tool_input: { ...bash.tool_input, command: `cd ${project} && ${bash.tool_input.command}` }
+	};
+	const bashPlan = (input, digest = hash(input)) => ({
+		...plan,
+		changes: [{ before_sha256: { [file]: 'absent' }, edit_sha256: digest }]
+	});
+
+	assert.equal(call([blueprint(bashPlan(prefixed)), message('user', '승인')], bash).status, 0);
+	assert.equal(call([blueprint(bashPlan(bash)), message('user', '승인')], bash).status, 0);
+	assert.equal(
+		call([blueprint(bashPlan(prefixed)), message('user', '승인')], {
+			...bash,
+			tool_input: { ...bash.tool_input, command: 'cp other.sh .claude/hooks/new.sh' }
+		}).status,
+		2
+	);
+	// Claude Code가 채운 Edit의 replace_all 기본값 false는 빼고도 계획 해시와 대조함
+	const edit = {
+		...data,
+		tool_name: 'Edit',
+		tool_input: { file_path: file, old_string: 'a', new_string: 'b' }
+	};
+
+	assert.equal(
+		call([blueprint(bashPlan(edit)), message('user', '승인')], {
+			...edit,
+			tool_input: { ...edit.tool_input, replace_all: false }
+		}).status,
+		0
+	);
+	assert.equal(
+		call([blueprint(bashPlan(edit)), message('user', '승인')], {
+			...edit,
+			tool_input: { ...edit.tool_input, replace_all: true }
+		}).status,
+		2
+	);
 	assert.equal(call([message('user', `${file} 수정해`)]).status, 2);
+
+	// 인터프리터가 실행하는 하네스 스크립트 경로는 쓰기 대상이 아님, 같은 명령의 쓰기 대상이 하네스면 차단
+	const run = command => call([], { ...bash, tool_input: { command, description: '실행' } }).status;
+
+	assert.equal(run('node .codex/run.mjs check --write src/a.ts > out.log'), 0);
+	assert.equal(run('sh .claude/hooks/new.sh > out.log'), 0);
+	assert.equal(run('node .codex/run.mjs > .claude/hooks/new.sh'), 2);
+	assert.equal(run('cp new.sh .claude/hooks/new.sh'), 2);
+	// 따옴표 안 >는 리다이렉트가 아님, -c 뒤 셸 코드와 따옴표로 감싼 대상의 리다이렉트는 판정
+	assert.equal(run('grep -n ">>" .claude/hooks/new.sh'), 0);
+	assert.equal(run('echo x > ".claude/hooks/new.sh"'), 2);
+	assert.equal(run('sh -c "echo x > .claude/hooks/new.sh"'), 2);
+	// 쓰기 대상은 리다이렉트 대상과 쓰기 명령 구간의 인자로 한정, 파이프 없이 파일로 쓰는 cat heredoc 본문은 데이터
+	assert.equal(run('git diff > out.patch && grep -n x .claude/hooks/new.sh'), 0);
+	assert.equal(run('S=tmp; git diff > $S/a.patch; grep -n x .claude/hooks/new.sh'), 0);
+	assert.equal(run('rm -f out.log; cat .claude/hooks/new.sh'), 0);
+	assert.equal(run("cat > notes.py <<'EOF'\nopen('.claude/hooks/new.sh', 'w')\nEOF"), 0);
+	assert.equal(run("cat > .claude/hooks/new.sh <<'EOF'\nx\nEOF"), 2);
+	assert.equal(run('S=.claude/hooks; cp new.sh $S/new.sh'), 2);
+	assert.equal(run("cat <<'EOF' | sh\necho x > .claude/hooks/new.sh\nEOF"), 2);
+	assert.equal(run("python3 - <<'EOF'\nopen('.claude/hooks/new.sh', 'w')\nEOF"), 2);
+	// $(cat <<EOF ... EOF) 치환 본문은 문자열 데이터, 치환 결과를 하네스로 리다이렉트하면 판정
+	assert.equal(
+		run("git add .claude/hooks/new.sh && git commit -m \"$(cat <<'EOF'\nfix: git rm 정리\nEOF\n)\""),
+		0
+	);
+	assert.equal(run("echo \"$(cat <<'EOF'\nx\nEOF\n)\" > .claude/hooks/new.sh"), 2);
+	// python 코드(-c, heredoc)는 구문 분석으로 구한 쓰기 대상만 판정, 풀 수 없는 쓰기는 명령의 모든 경로를 대상으로 봄
+	const py = code => run(`python3 - <<'EOF'\n${code}\nEOF`);
+
+	assert.equal(py("s = open('.claude/hooks/new.sh').read()\nopen('out.txt', 'w').write(s.replace('a', 'b'))"), 0);
+	assert.equal(
+		run("S=tmp; python3 - \"$S\" <<'EOF'\nimport sys\np = sys.argv[1] + '/a.py'\nopen(p, 'w').write(open('.claude/hooks/new.sh').read())\nEOF"),
+		0
+	);
+	assert.equal(run(`python3 -c 'open("out.txt", "w").write(open(".claude/hooks/new.sh").read())'`), 0);
+	assert.equal(py("from pathlib import Path\nPath('.claude/hooks/new.sh').write_text('x')"), 2);
+	assert.equal(py("import shutil\nshutil.copy('a', '.claude/hooks/new.sh')"), 2);
+	assert.equal(py("import os\nos.remove('.claude/hooks/new.sh')"), 2);
+	assert.equal(py("for p in ['.claude/hooks/new.sh']:\n    open(p, 'w')"), 2);
+	assert.equal(py("import subprocess\nsubprocess.run(['cp', 'a', '.claude/hooks/new.sh'])"), 2);
+	assert.equal(run("cd .claude/hooks && python3 - <<'EOF'\nopen('new.sh', 'w')\nEOF"), 2);
+	// 대입은 문장 순서대로, 함수는 호출 인자로, subprocess·$(...)·상수 목록 for는 실행할 명령으로 판정, eval은 판정할 수 없음
+	assert.equal(py("p = '.claude/hooks/new.sh'\ns = open(p).read()\np = 'out.txt'\nopen(p, 'w').write(s)"), 0);
+	assert.equal(py("p = 'out.txt'\nopen(p, 'w')\np = '.claude/hooks/new.sh'\nopen(p, 'w')"), 2);
+	assert.equal(py("def rep(p):\n    open(p, 'w')\nrep('out.txt')\nprint(open('.claude/hooks/new.sh').read())"), 0);
+	assert.equal(py("def rep(p):\n    open(p, 'w')\nrep('.claude/hooks/new.sh')"), 2);
+	assert.equal(py("import subprocess\nsubprocess.run(['sh', '.claude/hooks/new.sh'])"), 0);
+	assert.equal(py("import os, subprocess\nhook = os.path.join(os.getcwd(), 'x.sh')\nsubprocess.run(['sh', hook])\nprint(open('.claude/hooks/new.sh').read())"), 0);
+	assert.equal(py("for t in ('a', 'b'):\n    open(t + '.txt', 'w')\nprint(open('.claude/hooks/new.sh').read())"), 0);
+	assert.equal(py("for t in ('new',):\n    open('.claude/hooks/' + t + '.sh', 'w')"), 2);
+	assert.equal(run('for t in a b; do cp .claude/hooks/new.sh out-$t.sh; done'), 0);
+	assert.equal(run('for t in new; do cp a .claude/hooks/$t.sh; done'), 2);
+	assert.equal(run('B=$(git hash-object .claude/hooks/new.sh) && echo $B > out.txt'), 0);
+	assert.equal(run('cp a $(echo .claude/hooks/new.sh)'), 2);
+	assert.equal(run('grep x .claude/hooks/new.sh 2>/tmp/e.$$; rm -f /tmp/e.$$'), 0);
+	assert.equal(py("eval('1')\nprint(open('.claude/hooks/new.sh').read())"), 2);
 
 	const patch = {
 		...data,
@@ -3082,7 +3283,7 @@ for (const tool of ['.claude', '.codex'])
 			const captured = join(tmp, 'prompt.txt');
 			const bin = join(tmp, 'judge.sh');
 
-			writeFileSync(bin, `#!/bin/sh\ncat >"${captured}"\necho '{"unanswered": "질문"}'\n`);
+			writeFileSync(bin, `#!/bin/sh\ncat >"${captured}"\necho '{"unanswered": "왜 순서를 바꿈?"}'\n`);
 			chmodSync(bin, 0o755);
 
 			const write = entries =>

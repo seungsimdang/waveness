@@ -66,6 +66,7 @@ def text_of(content):
 
 def user_text(text):
     # 붙여넣은 내용, subagent 보고, 작업 알림은 사용자가 쓴 질문이 아니라서 제외
+    text = re.sub(r"<hook_prompt\b.*?(</hook_prompt>|\Z)", "", text, flags=re.S)
     text = re.sub(r"<agent-message\b.*?(</agent-message>|\Z)", "", text, flags=re.S)
     text = re.sub(r"<task-notification\b.*?(</task-notification>|\Z)", "", text, flags=re.S)
     return re.sub(r"<pasted_content\b.*?(</pasted_content[^>]*>|\Z)", "", text, flags=re.S)
@@ -190,6 +191,8 @@ def judge_once():
 question = judge_once()
 if question:
     question = judge_once()
+if question and question not in user_prompt:
+    question = ""
 if question is None:
     sys.exit(0)
 if not question:

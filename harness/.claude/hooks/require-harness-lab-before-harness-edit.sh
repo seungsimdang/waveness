@@ -2,7 +2,7 @@
 # PreToolUse(Edit|Write|NotebookEdit, 파일 쓰는 Bash) 훅(차단): 하네스 파일을 harness-lab 절차 없이 고치는 것을 막음
 # 대상은 .harness/paths의 동기화 대상 경로(`!` 제외 줄 반영), worktree 안 경로도 저장소 기준 경로로 바꿔 판정
 # 통과: 청사진 이후 승인된 작업 경로·변경 전 파일 해시·편집 내용 해시가 모두 일치함
-# Bash는 쓰기 명령 패턴에 걸리고 명령에 하네스 경로가 들어 있을 때만 판정
+# Bash는 쓰기 명령 패턴·리다이렉트·python 실행이 있을 때 .harness/bash_write_targets.py로 구한 쓰기 대상만 판정
 # transcript를 읽지 못하면 하네스 편집을 차단하고 조회·진단은 허용
 
 input=$(cat)
@@ -11,9 +11,10 @@ printf '%s' "$input" | HOOK_SCRIPT="$0" python3 -c '
 import json, os, re, sys
 
 BASH_WRITE = re.compile(
-    r"\bsed\s+(-\w+\s+)*-i|(^|[^0-9&>])>>?\s*(?!&|/dev/null)[\w\"\x27./$~-]|\btee\b|(^|[\s;&|(])(cp|mv|rm|mkdir|touch)\s"
-    r"|open\([^)]*[\"\x27][wa]|\.(write|write_text|write_bytes)\s*\(|writeFileSync|\bgit\s+(apply|checkout|restore|rm|mv)\b"
+    r"\bsed\s+(-\w+\s+)*-i|\btee\b|(^|[\s;&|(])(cp|mv|rm|mkdir|touch)\s"
+    r"|open\([^)]*[\"\x27][wa]|\b(?:f|fh|fp|out|handle|file)\.(?:write|write_text|write_bytes)\s*\(|writeFileSync|\bgit\s+(apply|checkout|restore|rm|mv)\b"
 )
+REDIRECT = re.compile(r"(^|[^0-9&>=\x2d])>>?\s*(?!&|/dev/null)[\w\"\x27./$~-]")
 
 try:
     data = json.load(sys.stdin)
@@ -57,9 +58,23 @@ if tool == "apply_patch":
     targets = [relative(path) for path in re.findall(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", str(args.get("command") or ""), re.M)]
 elif tool == "Bash":
     command = str(args.get("command") or "")
-    if not BASH_WRITE.search(command):
+    # $(cat <<X ... X) 치환은 문자열 데이터라 판정 전에 자리표시로 바꿈
+    command = re.sub(r"\$\(cat\s+<<-?\s*[\"\x27]?(\w+)[\"\x27]?\n.*?\n\s*\1\s*\n?\s*\)", "Q", command, flags=re.S)
+    # 따옴표 안 >는 리다이렉트가 아니라 따옴표 문자열을 자리표시로 바꿔 판정, -c 뒤 문자열은 셸 코드라 그대로 둠
+    unquoted = re.sub(r"(?<!-c )(\"[^\"]*\"|\x27[^\x27]*\x27)", "Q", command)
+    if not (BASH_WRITE.search(command) or REDIRECT.search(unquoted) or re.search(r"\bpython3?\b", command)):
         sys.exit(0)
-    targets = [relative(t) for t in re.findall(r"[\w./~-]+", command) if "/" in t or "." in t]
+    # 쓰기 대상은 .harness/bash_write_targets.py로 구하고, 모듈을 읽지 못하면 실행 스크립트 경로를 뺀 명령의 모든 경로를 대상으로 봄
+    try:
+        sys.path.insert(0, os.path.join(root, ".harness"))
+        from bash_write_targets import bash_targets, fallback_paths
+        found = bash_targets(command)
+        if found is None:
+            found = fallback_paths(command)
+    except Exception:
+        command = re.sub(r"(?:^|(?<=[\s;&|(]))(?:node|sh|bash|zsh|python3?)\s+(?:-\S+\s+)*[\w./~-]+", " ", command)
+        found = [t for t in re.findall(r"[\w./~-]+", command) if "/" in t or "." in t]
+    targets = [relative(t) for t in found]
 else:
     targets = [relative(str(args.get("file_path") or args.get("notebook_path") or ""))]
 
