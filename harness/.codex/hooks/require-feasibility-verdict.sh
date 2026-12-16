@@ -67,7 +67,13 @@ def current_request():
         return None
 
 if event == "PostToolUse":
-    if current_request():
+    request = current_request()
+    if request and request["kind"] in ("report", "mixed"):
+        message = ("검토를 마친 최종 보고 첫 문장에 가능합니다. 또는 불가능합니다.를 씁니다. 근거가 없으면 확인할 수 없습니다.로 답합니다. 근거를 댈 때 판정을 다시 쪼개지 말고 전제와 범위만 설명하세요."
+                   if request["kind"] == "report" else
+                   "명시적 가능 여부 질문과 같은 대상의 확인 질문이 함께 있으면 가능 여부부터 답하세요.")
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": message}}, ensure_ascii=False))
+    elif request:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PostToolUse",
             "additionalContext": "질문 형식을 구분하세요. 판정은 이번 턴 첫 응답의 첫 문장에 둡니다. 확인 질문이면 네. 또는 아니요.(근거가 없으면 확인할 수 없습니다.), 가능 여부 질문이면 가능합니다. 또는 불가능합니다.입니다. 이후 응답에서 범위가 나뉜다, 일부만 된다처럼 판정을 다시 쪼개지 말고, 단서는 판정을 유지한 조건으로만 덧붙일 것.",
@@ -86,6 +92,16 @@ if event != "Stop":
     if not prompt.strip() or re.fullmatch(r"\s*Another Claude session sent a message[^\n]*\s*", prompt):
         # 사용자 문장이 없는 보고 전달이면 진행 중인 질문의 표시를 지우지 않고 그대로 둠
         sys.exit(0)
+    # Codex에서는 검토 지시의 최종 보고와 혼합 질문의 첫 응답을 구분
+    codex = os.environ.get("HARNESS_RUNTIME") != "antigravity"
+    prompt = re.sub(r"(?m)^>.*$", "", prompt).strip()
+    report = codex and bool(re.search(r"(?:가능(?:한지|성|\s*여부)|(?:할|될)\s*수\s*있는지)[^?\n]*(?:검토|확인)[^?\n]*보고해[.!]?\s*$", prompt))
+    parts = [part.strip() for part in re.split(r"(?<=[?。！？])\s*|\n+", prompt) if part.strip()]
+    mixed = codex and len(parts) > 1 and (
+        any(re.search(r"(?:가능(?:할까요|합니까|한가요|한가|해요|함)|(?:할|될)\s*수\s*있(?:나요|습니까|어|나))\s*\?", part)
+            for part in parts[:-1])
+        and bool(re.search(r"(?:맞(?:나요|지|습니까)|않(?:나요|음|습니까))\s*\?", parts[-1]))
+    )
     confirmation_ending = re.search(r"(?:맞지|맞음|맞냐|맞아|맞나요|맞습니까|아님|아니냐|아닌가요|했지|했나요|했습니까|됐지|됐나요|됐습니까|끝났지|끝났나요|끝났습니까)[.!?]?\s*$", prompt)
     # 인용 뒤 직접 이유 질문은 앞선 확인 질문의 답변 형식을 이어받지 않음
     direct_question = re.split(r"\s*(?:->|→)\s*", prompt)[-1]
@@ -100,14 +116,18 @@ if event != "Stop":
     )
     confirmation = bool(confirmation_ending or re.search(r"\?", prompt))
     feasibility = bool(keyword and question and not confirmation_ending)
-    if keyword and not confirmation_ending:
+    if report:
+        print("가능 여부는 검토를 마친 최종 보고 첫 문장에서 판정하세요.")
+    elif mixed:
+        print("명시적 가능 여부 질문과 같은 대상의 확인 질문이 함께 있으면 가능 여부부터 답하세요.")
+    elif keyword and not confirmation_ending:
         print("가능 여부 키워드 감지: 사용자가 가능한지 묻는 질문이면 이번 턴 첫 응답을 가능합니다. 또는 불가능합니다.로 시작할 것. 도구 확인보다 판정을 먼저 쓰고, 일부만 가능하다는 분할 판정, 진행 안내 문장, 얼버무림, 비교표로 시작 금지. 단서와 범위는 둘째 문장부터. 키워드를 언급만 한 메시지(작업 지시 등)면 해당 없음.")
     elif confirmation:
         print("확인 질문이면 이번 턴 첫 응답을 네. 또는 아니요.(마침표 포함)로 시작하고 근거·진행 상황은 뒤에 설명하세요. 도구 확인보다 판정을 먼저 쓰고, 판단 근거가 없으면 확인할 수 없습니다.로 답하세요.")
     # 새 사용자 턴의 표시만 사용하며 turn_id가 없는 Claude는 새 실제 프롬프트에서 갱신
     if not turn or not current_request():
         clear_mark()
-    if feasibility or confirmation:
+    if feasibility or confirmation or report or mixed:
         mark_dir = os.environ["MARK_DIR"]
         os.makedirs(mark_dir, mode=0o700, exist_ok=True)
         directory = os.lstat(mark_dir)
@@ -122,7 +142,7 @@ if event != "Stop":
             sys.exit(0)
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as candidates:
-            candidates.write(json.dumps({"kind": "feasibility" if feasibility else "confirmation", "prompt": prompt.strip(), "turn": turn}, ensure_ascii=False) + "\n")
+            candidates.write(json.dumps({"kind": "report" if report else "mixed" if mixed else "feasibility" if feasibility else "confirmation", "prompt": prompt.strip(), "turn": turn}, ensure_ascii=False) + "\n")
     sys.exit(0)
 
 if not os.path.exists(mark):
@@ -136,7 +156,8 @@ if data.get("stop_hook_active") or not answer:
 
 try:
     request = current_request()
-    confirmation = request["kind"] == "confirmation"
+    kind = request["kind"]
+    confirmation = kind == "confirmation"
     user_prompt = request["prompt"]
 except (OSError, ValueError, IndexError, KeyError, TypeError, AttributeError):
     clear_mark()
@@ -190,9 +211,12 @@ if entries and probe and not any(probe in text for text in delivered):
 # 첫 블록과 마지막 응답이 같은 정규식을 써서 판정 기준이 둘로 갈리지 않게 함
 # "네, 맞습니다"까지 막는 마침표 강제 대신, 판정어 바로 뒤의 진행 안내("네, 확인해 보겠습니다")만 판정에서 뺌
 last_body = re.sub(r"^[\s#*>-]+", "", answer)
-body = re.sub(r"^[\s#*>-]+", "", first_text.strip()) if first_text is not None else last_body
+body = re.sub(r"^[\s#*>-]+", "", first_text.strip()) if first_text is not None and kind != "report" else last_body
 verdict = (re.match(r"(?:네|아니요|확인할 수 없습니다)(?=[\s,.!?*]|$)", body)
            if confirmation else re.match(r"(불)?가능합니다", body))
+if kind == "report" and re.match(r"확인할 수 없습니다(?:[.!]|\s|$)", body):
+    clear_mark()
+    sys.exit(0)
 if verdict and re.match(r"[\s,.!]*(?:확인해 보겠|살펴보겠|진행하겠|알겠습니다)", body[verdict.end():]):
     verdict = None
 first_len = len(body)
@@ -231,6 +255,19 @@ judge_prompt = f"""아래 [사용자 메시지]에 사용자가 어떤 일이 �
 [사용자 메시지]
 {user_prompt}
 """
+if kind == "mixed":
+    judge_prompt = f"""[사용자 메시지]에 명시적인 가능 여부 질문과 그와 같은 대상을 가리키는 현재 규칙·상태 확인 질문이 함께 있는지 판정한다.
+각 질문의 원문, 유형, 대상, 확인 질문이 어느 질문에 연결되는지를 확인한다. 인용된 이전 답변, 조사 지시, 서로 다른 대상을 묻는 질문은 제외한다.
+조건이 맞을 때만 같은 대상이라는 same_target을 true로 반환하고, primary와 secondary에 유형과 대상을 표시한다. 질문 원문은 [사용자 메시지]에서 그대로 복사한다.
+유형 값은 feasibility, confirmation이다. [답변]이 판정을 다시 쪼갰다면 split을 true로 반환한다.
+JSON 한 줄만 출력한다. {{"primary": {{"text":"원문","kind":"feasibility","target":"대상"}}, "secondary": {{"text":"원문","kind":"confirmation","target":"대상"}}, "same_target": true 또는 false, "split": true 또는 false}}.
+
+[사용자 메시지]
+{user_prompt}
+
+[답변]
+{body[:3000]}
+"""
 if confirmation:
     judge_prompt = f"""[사용자 메시지]가 네/아니요로 답할 수 있는 직접 확인 질문인지 판정해 JSON 한 줄로 출력한다.
 설명 요청, 작업 지시, 인용문, 에이전트 보고는 false다. 질문 대상이나 답변의 사실성은 판정하지 않는다.
@@ -239,7 +276,7 @@ if confirmation:
 [사용자 메시지]
 {user_prompt}
 """
-if verdict:
+if verdict and kind != "mixed":
     judge_body = body[:3000]
     # 긴 답변에서도 서로 다른 검사 후보의 문맥을 함께 전달
     for start, end in spans:
@@ -259,6 +296,12 @@ split: [답변]이 첫머리 판정을 내린 뒤 "범위가 나뉜다", "일부
 [답변]
 {judge_body}
 """
+
+if kind == "report" and not verdict and not re.search(r"[?？]", user_prompt):
+    # 명확한 조사 지시는 별도 질문 판정 없이 최종 보고 형식 검사
+    print(json.dumps({"decision": "block", "reason": "검토를 마친 최종 보고의 첫 문장을 가능합니다. 또는 불가능합니다.로 시작하세요. 근거가 없으면 확인할 수 없습니다.로 답하세요."}, ensure_ascii=False))
+    clear_mark()
+    sys.exit(0)
 
 # 판정기 명령은 런타임별 단일 정의(.harness/judge_command.py)를 사용
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(os.environ["HOOK_SCRIPT"])))), ".harness"))
@@ -280,8 +323,21 @@ try:
         )
         # Codex는 진행 로그가 stdout에 섞여 마지막 메시지 파일을 우선 읽음
         text = open(output_path, encoding="utf-8").read() if os.path.exists(output_path) else result.stdout
-    parsed = json.loads(re.search(r"\{.*?\}", text, re.S).group(0))
+    parsed = json.loads(text.strip() if kind == "mixed" else re.search(r"\{.*?\}", text, re.S).group(0))
     asked = parsed.get("ask")
+    if kind == "mixed":
+        primary = parsed.get("primary") or {}
+        secondary = parsed.get("secondary") or {}
+        primary_text = primary.get("text")
+        secondary_text = secondary.get("text")
+        asked = (
+            parsed.get("same_target") is True and primary.get("kind") == "feasibility"
+            and secondary.get("kind") == "confirmation" and bool(primary.get("target"))
+            and bool(secondary.get("target")) and isinstance(primary_text, str)
+            and isinstance(secondary_text, str) and bool(primary_text.strip())
+            and bool(secondary_text.strip()) and primary_text != secondary_text
+            and primary_text in user_prompt and secondary_text in user_prompt
+        )
     split = parsed.get("split")
 except Exception:
     # 판정기 호출이나 응답 해석이 실패하면 작업을 막지 않고 통과
