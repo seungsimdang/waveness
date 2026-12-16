@@ -2,7 +2,7 @@
 name: implementer
 description: spec-planner의 구현 계획(`artifacts/feature-team/02-plan.md`)과 Orchestrator가 저장한 Figma 원문을 바탕으로 신규 기능을 실제 코드로 작성할 때 사용한다.
 model: inherit
-swarm_model: gemini-4-hydrogen-medium
+swarm_model: gemini-4-hydrogen-high
 subagent: true
 mainAgent: false
 tools:
