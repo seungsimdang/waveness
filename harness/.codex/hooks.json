@@ -164,6 +164,10 @@
 					{
 						"type": "command",
 						"command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-abs-path-for-ignored.sh\""
+					},
+					{
+						"type": "command",
+						"command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-approval-for-parallel-implementers.sh\""
 					}
 				]
 			}
