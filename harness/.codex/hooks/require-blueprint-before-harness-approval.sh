@@ -5,12 +5,14 @@
 # 도구 호출과 같은 메시지의 텍스트는 진행 요약으로 바뀌어 화면·기록에 남지 않을 수 있어 제외
 # 통과: 화면에 보인 글에 내용이 있는 `<harness-plan>` 블록이 있거나, 해시가 맞는 계획 파일 참조 `<harness-plan-file>`의 변경 파일 경로가 모두 적혀 있음
 # 계획 파일은 편집 승인용 JSON이라 참조만으로는 청사진을 보인 것으로 치지 않음
+# Codex 승인 질문과 Stop에서 본문을 검사하고, 편집 승인을 요청하면 경로와 해시 형식도 검사
 # subagent 호출과 transcript를 읽지 못한 경우는 차단하지 않음
 
 input=$(cat)
 
 printf '%s' "$input" | python3 -c '
 import hashlib, json, os, re, sys
+from pathlib import Path
 
 REF = re.compile(r"<harness-plan-file\s+path=\"([^\"]+)\"\s+sha256=\"([0-9a-f]{64})\"\s*/>")
 BLOCK = re.compile(r"<harness-plan>\s*\S[\s\S]*?</harness-plan>")
@@ -22,15 +24,18 @@ try:
 except Exception:
     sys.exit(0)
 
-if data.get("hook_event_name") != "PreToolUse" or data.get("agent_id"):
+event = data.get("hook_event_name")
+if data.get("agent_id") or event not in ("PreToolUse", "Stop"):
+    sys.exit(0)
+if event == "Stop" and data.get("stop_hook_active"):
     sys.exit(0)
 
 antigravity = os.environ.get("HARNESS_RUNTIME") == "antigravity"
-if data.get("tool_name") not in ("AskUserQuestion", "request_user_input_async"):
-    sys.exit(0)
-
-if not re.search(r"승인|적용|청사진", json.dumps(data.get("tool_input") or {}, ensure_ascii=False)):
-    sys.exit(0)
+if event == "PreToolUse":
+    if data.get("tool_name") not in ("AskUserQuestion", "request_user_input_async"):
+        sys.exit(0)
+    if not re.search(r"승인|적용|청사진", json.dumps(data.get("tool_input") or {}, ensure_ascii=False)):
+        sys.exit(0)
 
 try:
     with open(data.get("transcript_path") or "", encoding="utf-8") as transcript:
@@ -92,9 +97,89 @@ def codex_blueprint_gaps(text):
                 missing.append(label)
     return missing
 
+def plan_gaps(text):
+    block = BLOCK.search(text)
+    ref = REF.search(text)
+    try:
+        if block:
+            plan = json.loads(block.group().removeprefix("<harness-plan>").removesuffix("</harness-plan>"))
+        elif ref:
+            path, digest = ref.groups()
+            raw = Path(path).read_bytes()
+            if hashlib.sha256(raw).hexdigest() != digest:
+                return ["계획 파일 SHA-256"]
+            plan = json.loads(raw)
+        else:
+            return ["편집 대상 경로", "before_sha256", "edit_sha256"]
+    except (ValueError, OSError):
+        return ["유효한 승인 계획 JSON"]
+    if not isinstance(plan, dict):
+        return ["유효한 승인 계획 JSON"]
+    root = plan.get("root")
+    gaps = []
+    if plan.get("skill") != "harness-lab":
+        gaps.append("harness-lab 계획")
+    if not isinstance(root, str) or not os.path.isabs(root):
+        gaps.append("저장소 절대 경로")
+    changes = plan.get("changes")
+    if not isinstance(changes, list) or not changes:
+        return gaps + ["편집 대상 경로", "before_sha256", "edit_sha256"]
+    for index, change in enumerate(changes, 1):
+        if not isinstance(change, dict):
+            gaps.append(f"편집 {index} 승인 정보")
+            continue
+        files = change.get("before_sha256")
+        if not isinstance(files, dict) or not files:
+            gaps.append(f"편집 {index} 대상 경로와 before_sha256")
+        else:
+            for path, before in files.items():
+                if (
+                    not path.strip() or "\x00" in path or ".." in Path(path).parts
+                    or (os.path.isabs(path) and (not isinstance(root, str) or not Path(path).is_relative_to(root)))
+                    or not isinstance(before, str) or not re.fullmatch(r"[0-9a-f]{64}|absent", before)
+                ):
+                    gaps.append(f"편집 {index} 대상 경로와 before_sha256")
+                    break
+        digest = change.get("edit_sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            gaps.append(f"편집 {index} edit_sha256")
+    return gaps
+
+def approval_request(text):
+    prose = re.sub(r"\x60{3}[\s\S]*?\x60{3}|^>.*$", "", text, flags=re.M)
+    return bool(re.search(
+        r"(?m)^[ \t]*(?:[*#-]+\s*)?(?:(?:이|위|해당|지금)\s+)?[^.!?\n]{0,35}"
+        r"(?:승인(?:해\s*주|해\s*주시|하시겠|할까요|을\s*요청합니다)|적용할까요|구성해\s*드릴까요)[^\n]*",
+        prose,
+    ))
+
 shown = list(strings(data.get("tool_input")))
 is_agy = antigravity or any(entry.get("type") in ("USER_INPUT", "PLANNER_RESPONSE") for entry in entries)
 is_codex = any(isinstance(entry.get("payload"), dict) and entry["payload"].get("type") in ("message", "function_call", "custom_tool_call") for entry in entries)
+
+if event == "Stop":
+    answer = data.get("last_assistant_message") or ""
+    latest = next((payload_text(entry["payload"]) for entry in reversed(entries)
+                   if isinstance(entry.get("payload"), dict) and entry["payload"].get("role") == "user"
+                   and payload_text(entry["payload"]).strip()
+                   and not payload_text(entry["payload"]).lstrip().startswith(MARKERS)), "")
+    asked_for_plan = re.search(r"(?m)^(?![ \t]*>)[^\n]*청사진[^\n]*(?:제시해|보여\s*줘|제공해|작성해)", latest)
+    approval = approval_request(answer)
+    if not re.search(r"(?m)^#{2,6}[ \t]+[^\n]*청사진", answer) and not asked_for_plan and not approval:
+        sys.exit(0)
+    # 이전 작업의 스킬 호출이 무관한 답변을 차단하지 않도록 최근 대화만 확인
+    recent_users = [index for index, entry in enumerate(entries)
+                    if (entry.get("payload") or {}).get("role") == "user"
+                    and not payload_text(entry["payload"]).lstrip().startswith(MARKERS)]
+    start = recent_users[-3] if len(recent_users) >= 3 else 0
+    if not any("harness-lab" in json.dumps(entry, ensure_ascii=False) for entry in entries[start:]):
+        sys.exit(0)
+    missing = codex_blueprint_gaps(answer)
+    if approval or (asked_for_plan and re.search(r"승인용|before_sha256|edit_sha256|해시", asked_for_plan[0])):
+        missing += plan_gaps(answer)
+    if missing:
+        print(json.dumps({"decision": "block", "reason": "청사진을 보완한 뒤 다시 제시하세요. 누락 또는 형식 오류: " + ", ".join(missing)}, ensure_ascii=False))
+    sys.exit(0)
 
 if is_agy:
     start = None
@@ -157,9 +242,9 @@ elif is_codex:
         payload = entries[index].get("payload") or {}
         if payload.get("type") == "message" and payload.get("role") == "assistant" and payload.get("phase") == "final":
             text = payload_text(payload)
-            if re.search(r"(?m)^#{2,6}[ \t]+[^\n]*청사진", text):
+            if re.search(r"(?m)^#{2,6}[ \t]+(?:[^\n]*청사진[^\n]*|하네스 7요소|사람의 작업 절차|산출물 계약과 완료 기준|실행 모드|Agent 역할표와 선정 이유|Skill 목록|Orchestrator 흐름|테스트 프롬프트)[ \t]*$", text):
                 blueprint = text
-    missing = codex_blueprint_gaps(blueprint)
+    missing = codex_blueprint_gaps(blueprint) + plan_gaps(blueprint)
     if missing:
         sys.stderr.write("Codex 승인 질문 전에 청사진을 채팅 본문에 제시하세요. 누락: " + ", ".join(missing) + "\n아직 편집하지 않았으며 다음 사용자 메시지에서 승인 질문을 띄운다고 안내하세요.\n")
         sys.exit(2)

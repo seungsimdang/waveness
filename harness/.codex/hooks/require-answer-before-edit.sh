@@ -19,7 +19,7 @@
 input=$(cat)
 
 printf '%s' "$input" | HOOK_SCRIPT="$0" MARK_DIR="${TMPDIR:-/tmp}/answer-before-edit" python3 -c '
-import hashlib, json, os, re, subprocess, sys, tempfile
+import hashlib, json, os, re, subprocess, sys, tempfile, time
 
 JUDGE_TIMEOUT_SECONDS = 40
 MAX_PROMPT_CHARS = 6000
@@ -115,10 +115,28 @@ for entry in entries[start + 1:]:
         for c in (entry.get("message") or {}).get("content") or []:
             if isinstance(c, dict) and c.get("type") == "text":
                 turn_texts.append(c.get("text", ""))
-# Stop 시점 transcript에 마지막 응답이 아직 없을 수 있어 last_assistant_message로 보완
-last = data.get("last_assistant_message") or ""
-if last.strip() and not "\n".join(turn_texts).rstrip().endswith(last.strip()):
-    turn_texts.append(last)
+if data.get("hook_event_name") == "Stop":
+    # Stop 시점 transcript에 마지막 응답이 아직 없을 수 있어 last_assistant_message로 보완
+    last = data.get("last_assistant_message") or ""
+    if last.strip() and not "\n".join(turn_texts).rstrip().endswith(last.strip()):
+        turn_texts.append(last)
+    # 응답 기록 전에 Stop이 실행되면 빈 응답으로 판정해 답한 질문도 막으므로 transcript를 잠시 뒤 다시 읽음
+    for _ in range(3):
+        if "\n".join(turn_texts).strip():
+            break
+        time.sleep(0.5)
+        try:
+            with open(data.get("transcript_path") or "", encoding="utf-8") as transcript:
+                later = [json.loads(line) for line in transcript if line.strip()][start + 1:]
+        except Exception:
+            break
+        turn_texts = [
+            c.get("text", "")
+            for entry in later
+            if isinstance(entry, dict) and entry.get("type") == "assistant"
+            for c in (entry.get("message") or {}).get("content") or []
+            if isinstance(c, dict) and c.get("type") == "text"
+        ] + [entry["content"] for entry in later if isinstance(entry, dict) and entry.get("type") == "PLANNER_RESPONSE" and isinstance(entry.get("content"), str)]
 
 # 의문형 후보에 걸린 메시지만 판정기에 넘겨 작업 지시를 질문으로 오판할 여지를 없앰
 prompts = [p.strip() for p in prompts if p.strip() and QUESTION.search(p)]

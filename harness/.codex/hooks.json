@@ -170,6 +170,15 @@
 						"command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-approval-for-parallel-implementers.sh\""
 					}
 				]
+			},
+			{
+				"matcher": "^mcp__(?:codex_apps__)?atlassian_",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/restrict-triage-atlassian.py\""
+					}
+				]
 			}
 		],
 		"PostToolUse": [
@@ -289,6 +298,10 @@
 					{
 						"type": "command",
 						"command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/block-reask-after-free-text-answer.sh\" stop"
+					},
+					{
+						"type": "command",
+						"command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-blueprint-before-harness-approval.sh\""
 					}
 				]
 			}

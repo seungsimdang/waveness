@@ -1281,3 +1281,50 @@ test('Antigravity swarm 구현 작업자 승인 검사가 질문 창 없는 병�
 
 
 
+test('Antigravity 편집 어댑터가 보고 전용 상태의 확인 요청과 경로 예외를 전달함', () => {
+	withAgyTranscript([agyUser('영향이 어떤지 검토 후 보고해')], (transcriptPath, dir) => {
+		const conversationId = 'agy-report-fixture';
+		const env = { ...process.env, TMPDIR: dir };
+
+		const submit = prompt => {
+			const result = spawnSync('sh', [join(H, '.claude/hooks/confirm-edit-on-report-request.sh')], {
+				input: JSON.stringify({
+					hook_event_name: 'UserPromptSubmit',
+					session_id: conversationId,
+					prompt
+				}),
+				encoding: 'utf8',
+				env
+			});
+
+			assert.equal(result.status, 0, result.stderr);
+			writeFileSync(transcriptPath, `${JSON.stringify(agyUser(prompt))}\n`);
+		};
+
+		const editTarget = filePath =>
+			runAdapter(
+				'pre-tool-edit',
+				'confirm-edit-on-report-request',
+				{
+					conversationId,
+					toolCall: {
+						id: 'r1',
+						name: 'edit_file',
+						args: { Path: filePath, Target: 'a', Replacement: 'b' }
+					},
+					transcriptPath,
+					cwd: H
+				},
+				{ TMPDIR: dir }
+			);
+
+		// 프로젝트의 기존 훅은 UserPromptSubmit이 남긴 상태를 사용
+		submit('영향이 어떤지 검토 후 보고해');
+		assert.equal(editTarget('/workspace/agy-fixture/src/app/page.tsx').decision, 'ask');
+		assert.equal(editTarget('/workspace/agy-fixture/artifacts/report.md').decision, 'allow');
+		assert.equal(editTarget(join(dir, 'report.md')).decision, 'allow');
+
+		submit('검토 후 수정해');
+		assert.equal(editTarget('/workspace/agy-fixture/src/app/page.tsx').decision, 'allow');
+	});
+});
