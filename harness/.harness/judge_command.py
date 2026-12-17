@@ -14,6 +14,15 @@ AGY_TIMEOUT = "40s"
 def runtime(script_path="", transcript_path=""):
     if os.environ.get("HARNESS_RUNTIME") == "antigravity":
         return "antigravity"
+    codex_home = os.environ.get("CODEX_HOME")
+    if codex_home and transcript_path:
+        sessions = os.path.realpath(os.path.join(codex_home, "sessions"))
+        transcript = os.path.realpath(transcript_path)
+        try:
+            if os.path.commonpath((sessions, transcript)) == sessions:
+                return "codex"
+        except ValueError:
+            pass
     # Codex가 .claude 사본을 등록한 훅도 있어 Codex 세션 transcript 위치(~/.codex/sessions)를 함께 봄
     if "/.codex/" in os.path.abspath(script_path) or "/.codex/sessions/" in str(transcript_path or ""):
         return "codex"

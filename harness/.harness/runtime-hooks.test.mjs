@@ -309,6 +309,8 @@ for (const tool of ['.claude', '.codex']) {
 		prompt('가능한 내용은 강제해');
 		assert.equal(edit('/repo/src/app/page.tsx'), false);
 		for (const execution of [
+			'해시 청사진대로 적용 후 커밋·푸시',
+			'청사진대로 적용 후 마무리',
 			'청사진대로 수정 후 amend하여 커밋/푸시해',
 			'청사진대로 수정하고 마무리',
 			'청사진대로 amend하여 마무리',
@@ -321,6 +323,8 @@ for (const tool of ['.claude', '.codex']) {
 		}
 
 		for (const report of [
+			'청사진을 검토해서 보고해',
+			'적용 후 영향이 어떤지 판단하여 보고해',
 			'청사진 보여줘',
 			'수정 후 영향이 어떤지 판단하여 보고해',
 			'커밋/푸시해도 되는지 판단하여 보고해',
@@ -2723,6 +2727,7 @@ if "${mode}" == "agy":
     request = json.loads(sys.argv[sys.argv.index("-p") + 1])
 else:
     request = json.load(sys.stdin)
+Path(${JSON.stringify(join(project, 'judge-request.json'))}).write_text(json.dumps(request, ensure_ascii=False))
 text = request["user_reply"]
 if text.startswith(("[Request interrupted", "<bash-")):
     sys.exit(1)
@@ -2753,7 +2758,7 @@ else:
 		writeFileSync(transcript, entries.map(value => JSON.stringify(value)).join('\n'));
 
 		return spawnSync('sh', [join(H, '.claude/hooks/require-harness-lab-before-harness-edit.sh')], {
-			input: JSON.stringify({ ...input, cwd: project, transcript_path: transcript }),
+			input: JSON.stringify({ ...input, cwd: input.cwd ?? project, transcript_path: transcript }),
 			encoding: 'utf8',
 			env: {
 				...env,
@@ -2767,6 +2772,19 @@ else:
 	const approved = [blueprint(), message('user', '승인')];
 
 	assert.equal(call(approved).status, 0);
+	// 실제 명령의 저장소 루트 cd 접두어만 제거해 승인 해시와 비교
+	const bashInput = command => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
+	const rootPrefixPlan = { ...plan, changes: [{ before_sha256: { [file]: 'absent' }, edit_sha256: hash(bashInput('touch .claude/hooks/new.sh')) }] };
+	assert.equal(call([blueprint(rootPrefixPlan), message('user', '승인')], bashInput(`cd "${project}" && touch .claude/hooks/new.sh`)).status, 0);
+	assert.equal(call([blueprint(rootPrefixPlan), message('user', '승인')], bashInput('cd /tmp && touch .claude/hooks/new.sh')).status, 0);
+	// 한 응답의 여러 계획 중 현재 저장소 계획을 선택하고 승인·파일 해시는 계속 확인
+	const otherPlan = { ...plan, root: join(project, 'other') };
+	const combined = (first, second) => message('assistant', `<harness-plan>${JSON.stringify(first)}</harness-plan><harness-plan>${JSON.stringify(second)}</harness-plan>`);
+	assert.equal(call([combined(otherPlan, plan), message('user', '승인')]).status, 0);
+	assert.equal(call([combined(plan, otherPlan), message('user', '승인')]).status, 0);
+	assert.equal(call([combined(otherPlan, plan)]).status, 2);
+	assert.equal(call([combined(otherPlan, plan), message('user', '승인')], { ...data, tool_input: { ...data.tool_input, content: 'different' } }).status, 2);
+	assert.equal(call([blueprint(), message('user', '승인'), blueprint(otherPlan)]).status, 2);
 	// 계획과 승인 사이의 중단 표시·직접 실행 명령 기록은 판정기로 보내지 않아 판정기 실패가 승인을 끊지 않음
 	assert.equal(
 		call([
@@ -2803,10 +2821,17 @@ else:
 			blueprint(),
 			message(
 				'user',
-				'<send_user_message_question_reply>[{"answer":"승인"}]</send_user_message_question_reply>'
+				'<send_user_message_question_reply>[{"answer":"승인","question":"이 수정안을 승인할까요?"}]</send_user_message_question_reply>'
 			)
 		]).status,
 		0
+	);
+	const requestWithQuestion = JSON.parse(readFileSync(join(project, 'judge-request.json'), 'utf8'));
+	assert.equal(requestWithQuestion.user_reply, '승인');
+	assert.deepEqual(requestWithQuestion.question_context, ['이 수정안을 승인할까요?']);
+	assert.equal(
+		call([blueprint(), message('user', '<send_user_message_question_reply>[{"answer":"승인 취소","question":"승인합니다"}]</send_user_message_question_reply>')]).status,
+		2
 	);
 	assert.equal(call([blueprint()]).status, 2);
 	assert.equal(
@@ -2891,6 +2916,15 @@ else:
 
 	// 인터프리터가 실행하는 하네스 스크립트 경로는 쓰기 대상이 아님, 같은 명령의 쓰기 대상이 하네스면 차단
 	const run = command => call([], { ...bash, tool_input: { command, description: '실행' } }).status;
+	assert.equal(run('grep -n "git mv" .claude/hooks/new.sh'), 0);
+	assert.equal(run('grep -n "git -C /tmp rm" .claude/hooks/new.sh'), 0);
+	assert.equal(run('printf "cd /tmp; x"'), 0);
+	assert.equal(run('git diff > out.patch && grep -n "git rm" .claude/hooks/new.sh'), 0);
+	assert.equal(run('sh -c "git checkout .claude/hooks/new.sh"'), 2);
+	assert.equal(run(`python3 -c 'import os; open(os.environ["TARGET"],"w").write("x")'`), 2);
+	assert.equal(run(`python3 -c 'print(1)'`), 0);
+	assert.equal(run('git mv .claude/hooks/a.sh .claude/hooks/new.sh'), 2);
+	assert.equal(run('echo ok && git rm .claude/hooks/new.sh'), 2);
 
 	assert.equal(run('node .codex/run.mjs check --write src/a.ts > out.log'), 0);
 	assert.equal(run('sh .claude/hooks/new.sh > out.log'), 0);
@@ -2900,12 +2934,20 @@ else:
 		call([], { ...bash, tool_input: { command, workdir } }).status;
 
 	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', join(project, 'other')), 0);
+	assert.equal(call([], { ...bash, cwd: join(project, "other"), tool_input: { command: "cp new.sh .claude/hooks/new.sh" } }).status, 0);
+	assert.equal(call([], { ...bash, cwd: project, tool_input: { command: "cp new.sh .claude/hooks/new.sh" } }).status, 2);
 	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', project), 2);
+	const pythonWrite = `python3 -c 'from pathlib import Path; Path(".claude/hooks/new.sh").write_text("x")'`;
+	assert.equal(workdirCall(pythonWrite, join(project, 'other')), 0);
+	assert.equal(workdirCall(pythonWrite, project), 2);
+	assert.equal(workdirCall(`cd ${project} && touch .claude/hooks/new.sh`, join(project, 'other')), 2);
+	assert.equal(workdirCall('cd .. && touch .claude/hooks/new.sh', join(project, 'other')), 2);
 	assert.equal(workdirCall(`cd ${project} && cp new.sh .claude/hooks/new.sh`, join(project, 'other')), 2);
 	assert.equal(run(`cd "${join(project, 'other')}" && cp new.sh .claude/hooks/new.sh`), 0);
 	assert.equal(run(`cd "${project}" && cp new.sh .claude/hooks/new.sh`), 2);
 	assert.equal(run(`cd "${join(project, 'other')}" && cd "${project}" && cp new.sh .claude/hooks/new.sh`), 2);
 	assert.equal(run(`cd "${join(project, 'other')}" && git -C "${project}" rm .claude/hooks/new.sh`), 2);
+	assert.equal(run(`git -C "${project}" status --short`), 0);
 	assert.equal(run('cp new.sh .claude/hooks/new.sh'), 2);
 	// 따옴표 안 >는 리다이렉트가 아님, -c 뒤 셸 코드와 따옴표로 감싼 대상의 리다이렉트는 판정
 	assert.equal(run('grep -n ">>" .claude/hooks/new.sh'), 0);
@@ -3100,6 +3142,9 @@ for (const tool of ['.claude', '.codex'])
 		submit(
 			'<send_user_message_question_reply>[{"answer":"수정해", "question":"보고만 할까요?"}]</send_user_message_question_reply>'
 		);
+		assert.equal(edit().stdout.trim(), '');
+		submit('판단 후 보고만 해');
+		submit('<send_user_message_question_reply>[{"answer":"해시 청사진대로 적용 후 커밋·푸시", "question":"수정을 승인할까요?"}]</send_user_message_question_reply>');
 		assert.equal(edit().stdout.trim(), '');
 		if (tool === '.codex') {
 			submit('“청사진대로 적용 (권장)” 문구를 검토하고 보고만 해');
@@ -3325,6 +3370,12 @@ for (const tool of ['.claude', '.codex']) {
 				}
 			});
 			assert.match(check(), /deny/);
+			const shellResult = '<user_shell_command><command>sh example.sh</command><result>best practice 판단 적용</result></user_shell_command>';
+			const codexUser = text => ({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+			write(codexUser(shellResult));
+			assert.equal(check(), '');
+			write(codexUser(shellResult + '\nbest practice 판단해서 적용해'));
+			assert.match(check(), /deny/);
 			writeFileSync(transcript, 'not json');
 			assert.equal(check(), '');
 		});
@@ -3499,7 +3550,7 @@ test('Codex 재질문 훅이 request_user_input_async 직접 입력 질문 뒤 �
 });
 
 test('판정기 명령은 런타임별 하나로 정하고 effort는 모두 medium', () => {
-	const pick = (script, transcript = '', runtime = '') =>
+	const pick = (script, transcript = '', runtime = '', codexHome = '') =>
 		JSON.parse(
 			spawnSync(
 				'python3',
@@ -3512,7 +3563,7 @@ test('판정기 명령은 런타임별 하나로 정하고 effort는 모두 medi
 				],
 				{
 					encoding: 'utf8',
-					env: { ...env, STOP_JUDGE_BIN: '', HARNESS_RUNTIME: runtime }
+					env: { ...env, STOP_JUDGE_BIN: '', HARNESS_RUNTIME: runtime, CODEX_HOME: codexHome }
 				}
 			).stdout
 		);
@@ -3520,12 +3571,16 @@ test('판정기 명령은 런타임별 하나로 정하고 effort는 모두 medi
 	const [claudeKind, claude] = pick('/p/.claude/hooks/x.sh');
 	const [codexKind, codex] = pick('/p/.codex/hooks/x.sh');
 	const [codexSessionKind] = pick('/p/.claude/hooks/x.sh', '/u/.codex/sessions/2026/r.jsonl');
+	const [customCodexSessionKind] = pick('/p/.claude/hooks/x.sh', '/u/orca/home/sessions/2026/r.jsonl', '', '/u/orca/home');
+	const [outsideCodexSessionKind] = pick('/p/.claude/hooks/x.sh', '/u/orca/home/sessions-other/r.jsonl', '', '/u/orca/home');
 	const [agyKind, agy] = pick('/p/.codex/hooks/x.sh', '', 'antigravity');
+	const [agyCustomSessionKind] = pick('/p/.claude/hooks/x.sh', '/u/orca/home/sessions/2026/r.jsonl', 'antigravity', '/u/orca/home');
 
 	assert.deepEqual(
 		[claudeKind, codexKind, codexSessionKind, agyKind],
 		['claude', 'codex', 'codex', 'antigravity']
 	);
+	assert.deepEqual([customCodexSessionKind, outsideCodexSessionKind, agyCustomSessionKind], ['codex', 'claude', 'antigravity']);
 	assert.deepEqual(claude.slice(0, 8), [
 		'claude',
 		'-p',
@@ -3932,7 +3987,6 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 			'### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n',
 			''
 		);
-
 		const denied = blueprintCheck([...start, codexAssistant(incomplete), codexUser('검토함')]);
 
 		assert.equal(denied.status, 2);
@@ -3951,6 +4005,12 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 
 		const approvalPlan = `<harness-plan>${JSON.stringify(plan)}</harness-plan>`;
 		const shownPlan = body => [...start, codexAssistant(body), codexUser('검토함')];
+		const visibleCommentary = value => ({ ...codexAssistant(value), payload: { ...codexAssistant(value).payload, phase: 'commentary' } });
+		const boldBlueprint = blueprint.replace(/^### ([^\n]+)$/gm, '**$1**').replace(/\| ([^|]+) \| 기존 훅의 역할 확인 \|/g, '- $1: 기존 훅의 역할 확인');
+		assert.equal(blueprintCheck([...start, visibleCommentary(`${boldBlueprint}\n${approvalPlan}`)]).status, 0);
+		assert.equal(blueprintCheck([...start, visibleCommentary(`${boldBlueprint.replace('**실행 모드**\n기존 Codex 훅을 수정하고 시험합니다.\n', '')}\n${approvalPlan}`)]).status, 2);
+		const inlineCases = boldBlueprint.replace('- 정상: 완성된 청사진 뒤 승인\n- 애매함: 일반 질문\n- 실패 위험: 청사진 누락', '정상: 완료. 애매함: 일반 질문. 실패 위험: 누락.');
+		assert.equal(blueprintCheck([...start, visibleCommentary(`${inlineCases}\n${approvalPlan}`)]).status, 0);
 
 		const stopBlueprint = (answer, active = false) => {
 			writeFileSync(
@@ -3989,6 +4049,10 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 		assert.match(stopBlueprint(`${blueprint}\n이 변경을 승인하시겠습니까?`), /edit_sha256/);
 		assert.equal(stopBlueprint(`${blueprint}\n${approvalPlan}\n이 변경을 승인하시겠습니까?`), '');
 		assert.equal(stopBlueprint(incomplete, true), '');
+
+		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexSkillCall]).status, 0);
+		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexUser('다른 훅을 새로 수정해'), codexSkillCall]).status, 2);
+		assert.equal(blueprintCheck([...shownPlan(`${incomplete}\n${approvalPlan}`), codexSkillCall]).status, 2);
 
 		const codexConfig = JSON.parse(readFileSync(resolve(H, '.codex/hooks.json'), 'utf8'));
 		const preTools = JSON.stringify(codexConfig.hooks.PreToolUse);

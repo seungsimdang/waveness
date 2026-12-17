@@ -26,6 +26,8 @@
 .harness/spec.test.mjs
 .harness/antigravity-hooks.test.mjs
 .harness/runtime-hooks.test.mjs
+.harness/workflow-gate.test.mjs
+.harness/bash-write-targets-regression.test.mjs
 .harness/harness_edit_approval.py
 .harness/bash_write_targets.py
 .harness/judge_command.py

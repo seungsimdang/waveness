@@ -279,6 +279,7 @@ test('Antigravity PreToolUse edit_file에서 승인된 harness-plan 청사진이
 		mkdirSync(join(project, 'bin'), { recursive: true });
 
 		writeFileSync(join(project, '.harness/paths'), '.agents/\n.claude/hooks/\n');
+		writeFileSync(join(project, '.harness/bash_write_targets.py'), readFileSync(join(H, '.harness/bash_write_targets.py')));
 		writeFileSync(
 			join(project, '.harness/harness_edit_approval.py'),
 			readFileSync(join(H, '.harness/harness_edit_approval.py'))

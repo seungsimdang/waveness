@@ -13,7 +13,7 @@ import shlex
 
 REDIRECT = re.compile(r"(^|[^0-9&>=\x2d])>>?\s*(?!&|/dev/null)[\w\"'./$~-]")
 REDIRECT_TARGET = re.compile(r"(?:^|[^0-9&>=\x2d])>>?\s*(?!&|/dev/null)[\"']?([\w./~$-]+)")
-WRITE_COMMAND = re.compile(r"\bsed\s+(-\w+\s+)*-i|\btee\b|(^|[\s(])(cp|mv|rm|mkdir|touch)\s|\bgit\s+(rm|mv)\b")
+WRITE_COMMAND = re.compile(r"\bsed\s+(-\w+\s+)*-i|\btee\b|(^|[\s(])(cp|mv|rm|mkdir|touch)\s|(^|[\s(])git\s+(rm|mv)\b")
 OPAQUE = re.compile(r"open\(|\.write|writeFileSync|\bgit\s+(apply|checkout|restore)\b|\b(?:sh|bash|zsh)\s+-\w*c\b|\beval\b|\bxargs\b|-exec\b|`")
 SCRIPT = re.compile(r"(?:^|(?<=[\s;&|(]))(?:node|sh|bash|zsh|python3?)\s+(?:-\S+\s+)*[\w./~-]+")
 CAT_SUBSTITUTION = re.compile(r"\$\(cat\s+<<-?\s*[\"']?(\w+)[\"']?\n.*?\n\s*\1\s*\n?\s*\)", re.S)
@@ -34,6 +34,33 @@ UNRESOLVED = "__UNRESOLVED__"
 
 class _Unresolved(Exception):
     pass
+
+
+def _static_loop(node, sequences):
+    if isinstance(node, (ast.List, ast.Tuple)) and len(node.elts) <= 50:
+        return node.elts
+    source = node.args[0] if isinstance(node, ast.Call) and len(node.args) == 1 else None
+    if isinstance(source, ast.Name):
+        source = sequences.get(source.id)
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == 'enumerate' and len(node.args) == 1 and not node.keywords
+            and isinstance(source, (ast.List, ast.Tuple)) and len(source.elts) <= 50):
+        return [ast.Tuple(elts=[ast.Constant(value=str(i)), item], ctx=ast.Load()) for i, item in enumerate(source.elts)]
+    return None
+
+
+def _bind_loop(target, value, env):
+    bindings = []
+    def collect(part, item):
+        if isinstance(part, ast.Name):
+            bindings.append((part.id, (_value(item, env), _is_path(item, env))))
+        elif isinstance(part, ast.Tuple) and isinstance(item, (ast.Tuple, ast.List)) and len(part.elts) == len(item.elts):
+            for child, element in zip(part.elts, item.elts):
+                collect(child, element)
+        else:
+            raise _Unresolved
+    collect(target, value)
+    env.update(bindings)
 
 
 def _value(node, env):
@@ -84,6 +111,38 @@ class _Python:
         self.found = []
         self.stack = []
         self.argv = argv
+        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+        names = [n for n in ast.walk(tree) if isinstance(n, ast.Name)]
+        self.sequences = {}
+        for statement in tree.body:
+            if not (isinstance(statement, ast.Assign) and len(statement.targets) == 1
+                    and isinstance(statement.targets[0], ast.Name) and isinstance(statement.value, (ast.List, ast.Tuple))
+                    and all(isinstance(v, ast.Constant) and isinstance(v.value, str) for v in statement.value.elts)):
+                continue
+            name = statement.targets[0].id
+            if any((isinstance(n, ast.arg) and n.arg == name)
+                   or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == name)
+                   or (isinstance(n, ast.alias) and (n.asname or n.name.split('.')[0]) == name)
+                   for n in ast.walk(tree)):
+                continue
+            references = [n for n in names if n.id == name]
+            if sum(isinstance(n.ctx, ast.Store) for n in references) != 1:
+                continue
+            if all(isinstance(n.ctx, ast.Store) or (isinstance(parents.get(n), ast.Call)
+                   and isinstance(parents[n].func, ast.Name) and parents[n].func.id == 'enumerate'
+                   and parents[n].args == [n] and not parents[n].keywords) for n in references):
+                self.sequences[name] = statement.value
+        if any(n.id == 'enumerate' and isinstance(n.ctx, ast.Store) for n in names):
+            self.sequences = {}
+        self.enumerate_safe = not any(
+            (isinstance(n, ast.Name) and n.id == 'enumerate' and isinstance(n.ctx, (ast.Store, ast.Del)))
+            or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == 'enumerate')
+            or (isinstance(n, ast.arg) and n.arg == 'enumerate')
+            or (isinstance(n, ast.alias) and (n.asname or n.name.split('.')[0]) == 'enumerate')
+            or (isinstance(n, ast.ImportFrom) and any(alias.name == '*' for alias in n.names))
+            or (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in {'globals', 'locals', 'vars', 'setattr'})
+            for n in ast.walk(tree)
+        )
         calls = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
         # 함수 이름이 호출이 아닌 자리에 쓰이면 언제 실행될지 몰라 판정할 수 없음
         if any(isinstance(n, ast.Name) and n.id in self.functions and id(n) not in calls for n in ast.walk(tree)):
@@ -103,10 +162,13 @@ class _Python:
                 continue
             simple = isinstance(statement, ast.Assign) and all(isinstance(t, (ast.Name, ast.Tuple)) for t in statement.targets)
             # 상수 목록 for는 값마다 본문을 판정, 다른 반복·분기·with·try는 본문을 순서대로 판정하고 끝난 뒤 대입된 이름은 풀 수 없음으로 둠
-            if isinstance(statement, ast.For) and isinstance(statement.target, ast.Name) and isinstance(statement.iter, (ast.List, ast.Tuple)) and len(statement.iter.elts) <= 50 and not statement.orelse:
+            static_loop = _static_loop(statement.iter, self.sequences) if isinstance(statement, ast.For) and not statement.orelse else None
+            if isinstance(statement, ast.For) and isinstance(statement.iter, ast.Call) and not self.enumerate_safe:
+                static_loop = None
+            if static_loop is not None:
                 self.calls(statement.iter, env, level)
-                for element in statement.iter.elts:
-                    env[statement.target.id] = (_value(element, env), _is_path(element, env))
+                for element in static_loop:
+                    _bind_loop(statement.target, element, env)
                     self.block(statement.body, env, level + 1)
             elif isinstance(statement, (ast.For, ast.While, ast.If)):
                 for name in _stored(statement):
