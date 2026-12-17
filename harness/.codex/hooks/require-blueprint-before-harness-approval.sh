@@ -1,8 +1,8 @@
 #!/bin/sh
 # PreToolUse(AskUserQuestion, Codex request_user_input_async, Antigravity ask_question) 훅(차단): harness-lab 흐름에서 사용자가 볼 수 있는 청사진 없이 적용·승인을 묻는 질문 창을 막음
 # 대상: 최근 사용자 메시지 3개 안에 harness-lab 호출(Codex·Antigravity는 SKILL.md 읽기 또는 호출 키워드)이 있고 질문·선택지 문구에 승인·적용·청사진이 들어 있는 질문
-# 화면에 보인 글: 질문 창 문구, harness-lab 호출 뒤 도구 호출이 없는 메시지의 텍스트 중 뒤에 사용자 항목이 기록된 것
-# 도구 호출과 같은 메시지의 텍스트는 진행 요약으로 바뀌어 화면·기록에 남지 않을 수 있어 제외
+# 화면에 보인 글: Codex에서는 실제 표시된 commentary 또는 final 청사진을 검사
+# Claude·Antigravity의 메시지 묶음과 화면 표시 규칙은 아래 런타임 분기에서 따로 검사
 # 통과: 화면에 보인 글에 내용이 있는 `<harness-plan>` 블록이 있거나, 해시가 맞는 계획 파일 참조 `<harness-plan-file>`의 변경 파일 경로가 모두 적혀 있음
 # 계획 파일은 편집 승인용 JSON이라 참조만으로는 청사진을 보인 것으로 치지 않음
 # Codex 승인 질문과 Stop에서 본문을 검사하고, 편집 승인을 요청하면 경로와 해시 형식도 검사
@@ -79,12 +79,13 @@ def is_agy_skill_read(entry):
     return False
 
 def codex_blueprint_gaps(text):
+    text = re.sub(r"(?m)^\*\*([^*\n]+)\*\*:?\s*([^\n]*)$", r"## \1\n\2", text)
     headings = re.split(r"(?m)^#{2,6}[ \t]+", text)[1:]
     sections = {}
     for heading in headings:
         label, _, body = heading.partition("\n")
         label = re.sub(r"^Phase [0-7][ \t]*[·.:-][ \t]*", "", label)
-        sections[label.strip()] = body.strip()
+        sections[label.strip().rstrip(":")] = body.strip()
     required = ("하네스 7요소", "사람의 작업 절차", "산출물 계약과 완료 기준", "실행 모드", "Agent 역할표와 선정 이유", "Skill 목록", "Orchestrator 흐름", "테스트 프롬프트")
     missing = [label for label in required if not re.search(r"[가-힣A-Za-z0-9]", sections.get(label, ""))]
     for section, labels in (
@@ -93,6 +94,8 @@ def codex_blueprint_gaps(text):
     ):
         for label in labels:
             item = re.search(r"(?m)^[ \t]*(?:\|[ \t]*" + re.escape(label) + r"[ \t]*\||-[ \t]+" + re.escape(label) + r"[ \t]*[:·])([^\n]*)$", sections.get(section, ""))
+            if not item and section == "테스트 프롬프트":
+                item = re.search(re.escape(label) + r"[ \t]*[:·][ \t]*(.+?)(?=\s*(?:정상|애매함|실패 위험)[ \t]*[:·]|$)", sections.get(section, ""), re.S)
             if not item or not re.search(r"[가-힣A-Za-z0-9]", item[1]):
                 missing.append(label)
     return missing
@@ -214,7 +217,25 @@ elif is_codex:
         if payload.get("type") in ("function_call", "custom_tool_call"):
             raw = str(payload.get("arguments") or payload.get("input") or "")
             if "harness-lab/SKILL.md" in raw or "harness-lab\\SKILL.md" in raw:
-                start = index
+                boundary = -1
+                for previous in range(index - 1, -1, -1):
+                    message = entries[previous].get("payload") or {}
+                    if message.get("type") != "message" or message.get("role") != "user":
+                        continue
+                    text = payload_text(message).strip()
+                    if not text or text.startswith(MARKERS):
+                        continue
+                    if re.fullmatch(r"(?:(?:이어서\s+)?(?:계속|진행|검토|승인|적용)|이어서)(?:해|해주세요|해줘|합니다|함)?[.!]?", text):
+                        continue
+                    boundary = previous
+                    break
+                visible = False
+                for previous in range(boundary + 1, index):
+                    message = entries[previous].get("payload") or {}
+                    if message.get("type") == "message" and message.get("role") == "assistant" and message.get("phase") in ("final", "commentary"):
+                        if not codex_blueprint_gaps(payload_text(message)):
+                            visible = True
+                start = boundary if visible else index
                 break
         elif payload.get("type") == "message" and payload.get("role") == "user":
             text = payload_text(payload)
@@ -238,11 +259,12 @@ elif is_codex:
         default=-1,
     )
     blueprint = ""
-    for index in range(start + 1, last_user):
+    for index in range(start + 1, len(entries)):
         payload = entries[index].get("payload") or {}
-        if payload.get("type") == "message" and payload.get("role") == "assistant" and payload.get("phase") == "final":
+        if payload.get("type") == "message" and payload.get("role") == "assistant" and payload.get("phase") in ("final", "commentary"):
             text = payload_text(payload)
-            if re.search(r"(?m)^#{2,6}[ \t]+(?:[^\n]*청사진[^\n]*|하네스 7요소|사람의 작업 절차|산출물 계약과 완료 기준|실행 모드|Agent 역할표와 선정 이유|Skill 목록|Orchestrator 흐름|테스트 프롬프트)[ \t]*$", text):
+            normalized = re.sub(r"(?m)^\*\*([^*\n]+)\*\*:?\s*([^\n]*)$", r"## \1\n\2", text)
+            if re.search(r"(?m)^#{2,6}[ \t]+(?:[^\n]*청사진[^\n]*|하네스 7요소|사람의 작업 절차|산출물 계약과 완료 기준|실행 모드|Agent 역할표와 선정 이유|Skill 목록|Orchestrator 흐름|테스트 프롬프트):?[ \t]*$", normalized):
                 blueprint = text
     missing = codex_blueprint_gaps(blueprint) + plan_gaps(blueprint)
     if missing:

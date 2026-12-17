@@ -12,7 +12,7 @@ import json, os, re, shlex, sys
 
 BASH_WRITE = re.compile(
     r"\bsed\s+(-\w+\s+)*-i|\btee\b|(^|[\s;&|(])(cp|mv|rm|mkdir|touch)\s"
-    r"|open\([^)]*[\"\x27][wa]|\b(?:f|fh|fp|out|handle|file)\.(?:write|write_text|write_bytes)\s*\(|writeFileSync|\bgit\s+(apply|checkout|rm|mv)\b|\bgit\s+restore\b(?!(?=[^;&|\n]*(--staged\b|\s-S\b))(?![^;&|\n]*(--worktree\b|\s-W\b)))"
+    r"|open\([^)]*[\"\x27][wa]|\b(?:f|fh|fp|out|handle|file)\.(?:write|write_text|write_bytes)\s*\(|writeFileSync|(^|[\s;&|(])(?:sh|bash|zsh)\s+-\w*c\b|(^|[\s;&|(])git\s+(apply|checkout|rm|mv)\b|(^|[\s;&|(])git\s+restore\b(?!(?=[^;&|\n]*(--staged\b|\s-S\b))(?![^;&|\n]*(--worktree\b|\s-W\b)))"
 )
 REDIRECT = re.compile(r"(^|[^0-9&>=\x2d])>>?\s*(?!&|/dev/null)[\w\"\x27./$~-]")
 
@@ -37,7 +37,7 @@ except OSError:
 include = [r for r in rules if not r.startswith("!")]
 exclude = [r[1:] for r in rules if r.startswith("!")]
 args = data.get("tool_input") or {}
-cwd = root
+cwd = os.path.abspath(os.path.join(data.get("cwd") or root, args.get("workdir") or "."))
 
 def relative(path):
     path = os.path.relpath(os.path.realpath(os.path.join(cwd, path)), os.path.realpath(root))
@@ -66,10 +66,21 @@ elif tool == "Bash":
     search_clean = re.sub(r"(?:^|(?<=[;&|(\s]))(?:grep|egrep|rg)\b[^;&|\n]*", lambda m: re.sub(r"\"[^\"]*\"|\x27[^\x27]*\x27", "Q", m.group(0)), command)
     if not (BASH_WRITE.search(search_clean) or REDIRECT.search(unquoted) or re.search(r"\bpython3?\b", command)):
         sys.exit(0)
-    # 쓰기 대상은 .harness/bash_write_targets.py로 구하고, 모듈을 읽지 못하면 실행 스크립트 경로를 뺀 명령의 모든 경로를 대상으로 봄
+    moves = re.findall(r"(?:^|[;&|]\s*)cd\s+", unquoted)
+    if moves:
+        prefix = re.match(r"^\s*cd\s+((?:\x27[^\x27]*\x27|\"[^\"]*\"|[^\s;&|]+))\s*&&\s*", command)
+        directory = shlex.split(prefix.group(1))[0] if len(moves) == 1 and prefix else ""
+        if not os.path.isabs(directory) or re.search(r"[$`*?\[\]]", directory):
+            sys.stderr.write("명령의 작업 폴더 이동을 확정할 수 없습니다. 절대 경로를 사용하세요.\n")
+            sys.exit(2)
+        cwd = os.path.realpath(directory)
+    if re.search(r"(?:^|[\s;&|(])git\s+-C\s+", unquoted):
+        sys.stderr.write("git -C가 포함된 쓰기 명령은 대상 저장소에서 직접 실행하세요.\n")
+        sys.exit(2)
+    # 쓰기 대상 분석이 불가능하면 보호 여부를 확정할 수 없어 차단함
     try:
         sys.path.insert(0, os.path.join(root, ".harness"))
-        from bash_write_targets import bash_targets, fallback_paths
+        from bash_write_targets import bash_targets
         found = bash_targets(command)
         if found is not None:
             prefix = re.match(r"^\s*cd\s+((?:\x27[^\x27]*\x27|\"[^\"]*\"|[^\s;&|]+))\s*&&\s*", command)
@@ -79,13 +90,14 @@ elif tool == "Bash":
                     directory = shlex.split(prefix.group(1))[0]
                     if os.path.isabs(directory) and not re.search(r"[$`*?\[\]]", directory):
                         cwd = os.path.realpath(directory)
-                elif args.get("workdir"):
-                    cwd = os.path.abspath(os.path.join(data.get("cwd") or root, args["workdir"]))
+                else:
+                    cwd = os.path.abspath(os.path.join(data.get("cwd") or root, args.get("workdir") or "."))
         if found is None:
-            found = fallback_paths(command)
+            sys.stderr.write("쓰기 대상을 확정할 수 없어 하네스 편집 여부를 확인할 수 없습니다. 대상 경로를 명시해 다시 실행하세요.\n")
+            sys.exit(2)
     except Exception:
-        command = re.sub(r"(?:^|(?<=[\s;&|(]))(?:node|sh|bash|zsh|python3?)\s+(?:-\S+\s+)*[\w./~-]+", " ", command)
-        found = [t for t in re.findall(r"[\w./~-]+", command) if "/" in t or "." in t]
+        sys.stderr.write("쓰기 대상 분석에 실패해 하네스 편집 여부를 확인할 수 없습니다.\n")
+        sys.exit(2)
     targets = [relative(t) for t in found]
 else:
     targets = [relative(str(args.get("file_path") or args.get("notebook_path") or ""))]

@@ -43,7 +43,7 @@ except Exception:
 
 def strip_quoted(text):
     # 붙여 넣은 내용, subagent 보고, 작업 알림은 사용자가 직접 쓴 지시가 아니라서 제외
-    for tag in ("agent-message", "task-notification", "pasted_content"):
+    for tag in ("agent-message", "task-notification", "pasted_content", "user_shell_command"):
         text = re.sub(r"<" + tag + r"\b.*?(</" + tag + r"[^>]*>|\Z)", "", text, flags=re.S)
     return text
 
