@@ -304,6 +304,26 @@ for (const tool of ['.claude', '.codex']) {
 		assert.equal(edit('/repo/.claude/hooks/sample.sh'), true);
 		assert.equal(edit('/repo/artifacts/task-team/report.md'), false);
 		assert.equal(edit('/Users/u/.claude/projects/p/memory/note.md'), false);
+		const tempRepo = realpathSync(mkdtempSync(join(tmpdir(), 'report-gate-repo-')));
+		try {
+			assert.equal(spawnSync('git', ['init', '-q', tempRepo], { env }).status, 0);
+			const tempEdit = file_path =>
+				run(tool, 'confirm-edit-on-report-request', {
+					hook_event_name: 'PreToolUse', session_id: session,
+					tool_name: 'Edit', tool_input: { file_path }
+				}, tempRepo).stdout.includes('"ask"');
+			assert.equal(tempEdit(join(tempRepo, 'src/app/page.tsx')), true);
+			assert.equal(tempEdit(join(tempRepo, 'artifacts/report.md')), false);
+			assert.equal(tempEdit('/private/tmp/outside-report.txt'), false);
+			const agy = file_path => spawnSync('sh', [resolve(H, tool, 'hooks/confirm-edit-on-report-request.sh')], {
+				cwd: tempRepo, env: { ...env, HARNESS_RUNTIME: 'antigravity' }, encoding: 'utf8',
+				input: JSON.stringify({ hook_event_name: 'PreToolUse', last_user_input: '검토 후 보고해', tool_input: { file_path } })
+			}).stdout.includes('"ask"');
+			assert.equal(agy(join(tempRepo, 'src/app/page.tsx')), true);
+			assert.equal(agy('/private/tmp/outside-report.txt'), false);
+		} finally {
+			rmSync(tempRepo, { recursive: true, force: true });
+		}
 		prompt('검토 후 보고하고 문제 있으면 고쳐');
 		assert.equal(edit('/repo/src/app/page.tsx'), false);
 		prompt('가능한 내용은 강제해');
