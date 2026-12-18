@@ -205,12 +205,9 @@ def judge_once():
     question = verdict["unanswered"]
     return "" if question is None else (question.strip() or None) if isinstance(question, str) else None
 
-# 같은 입력에도 판정이 흔들려(실측 4회 중 1회 답한 질문을 미답변 판정) 미답변 판정은 두 번째로 다시 받고, 훅 제한 시간(90초) 안이면 세 번째로 한 번 더 받아 모두 미답변일 때만 막음
-judge_started = time.monotonic()
+# 같은 입력에도 판정이 흔들려(실측 4회 중 1회 답한 질문을 미답변 판정) 미답변 판정은 한 번 더 받아 둘 다 미답변일 때만 막음
 question = judge_once()
 if question:
-    question = judge_once()
-if question and time.monotonic() - judge_started < 45:
     question = judge_once()
 if question and question not in user_prompt:
     question = ""
