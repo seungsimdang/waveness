@@ -320,6 +320,6 @@ for path, digest in REF.findall(shown):
     if names and all(name in shown for name in names):
         sys.exit(0)
 
-sys.stderr.write("harness-lab 흐름에서 사용자가 볼 수 있는 청사진 없이 적용·승인을 질문 창으로 물으려 함. 점검 요약·변경 계획·영향·테스트 전문을 도구 호출 없는 마지막 응답 텍스트로 보이고 턴을 끝낸 뒤, 다음 사용자 메시지 후 질문 창으로 승인을 물으세요. 질문 창 문구에 전문을 넣어도 됩니다. 계획 파일 참조 <harness-plan-file>는 편집 승인용이라 참조만으로는 청사진을 보인 것으로 치지 않고, 변경 파일 경로가 모두 화면에 보인 글에 있어야 합니다.\n")
+sys.stderr.write("harness-lab 흐름에서 사용자가 볼 수 있는 청사진 없이 적용·승인을 질문 창으로 물으려 함. 점검 요약·변경 계획·영향·테스트를 담은 청사진 전문을 <harness-plan>...</harness-plan> 블록으로 질문 창 문구에 넣어 이번 응답에서 다시 물으세요. 태그 없이 전문만 적으면 인정하지 않습니다. 계획 파일 참조 <harness-plan-file>는 편집 승인용이라 참조만으로는 청사진을 보인 것으로 치지 않고, 변경 파일 경로가 모두 화면에 보인 글에 있어야 합니다.\n")
 sys.exit(2)
 '

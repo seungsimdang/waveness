@@ -2,7 +2,7 @@
 # Stop 훅(차단): 마지막 응답의 한 문장에 추측 표현과 미확인 꼬리표가 함께 있거나 확인 미룸 표현이 있으면 턴 종료를 한 번 막음
 # 실제로 확인할 수 있었는지는 훅이 알 수 없어, 한 번 막고 재응답(stop_hook_active)은 통과시킴
 # 코드 표기와 큰따옴표 인용은 규칙을 설명하는 문장일 수 있어 판정에서 뺌
-# Codex 전용 정규식 판정으로, Claude는 같은 목적을 settings.json의 Stop prompt 훅(LLM 판정)으로 처리함
+# Codex 전용 정규식 판정으로, Claude판 같은 이름 훅은 같은 목적을 claude -p LLM 판정으로 처리함
 # Codex hooks는 prompt·agent 핸들러를 실행하지 않아 이 방식을 유지함(https://developers.openai.com/codex/hooks)
 # 자기 행동 이유를 묻는 질문에 원인 없이 경위만 답한 것은 정규식으로 가릴 수 없어, Claude판처럼 CLI로 LLM 판정함(Codex는 codex exec, Antigravity는 agy)
 # 질문은 require-why-explanation.sh가 turn_id별로 저장해 둔 것을 씀
