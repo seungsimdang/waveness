@@ -114,14 +114,21 @@ except Exception:
     sys.exit(2)
 
 sys.path.insert(0, os.path.join(root, ".harness"))
-from harness_edit_approval import approved_change
+from harness_edit_approval import approved_change, edit_hash
 
 if approved_change(entries, root, data, targets):
     sys.exit(0)
 
+def current_hash(path):
+    import hashlib
+    full = os.path.join(root, path)
+    return hashlib.sha256(open(full, "rb").read()).hexdigest() if os.path.isfile(full) else "absent"
+
+# 청사진 해시가 어긋난 원인을 바로 대조하도록 이 편집에서 계산한 값을 함께 표시
 sys.stderr.write(
     "하네스 파일(" + ", ".join(sorted(set(targets))) + ")을 harness-lab 절차 없이 고치려 함. "
     "harness-lab 청사진의 전체 경로·before_sha256·edit_sha256을 본문 <harness-plan> 블록이나 계획 파일 참조 <harness-plan-file path=\"절대경로\" sha256=\"파일 해시\"/>로 제시하고 그 청사진 이후 사용자 승인을 받아야 합니다. 계획 파일 참조는 편집 승인용이며, 사용자에게는 청사진 전문을 도구 호출 없는 응답 텍스트로 먼저 보여야 합니다.\n"
+    "이번 편집 기준값: edit_sha256=" + edit_hash(data) + ", before_sha256=" + json.dumps({t: current_hash(t) for t in sorted(set(targets))}, ensure_ascii=False) + "\n"
 )
 sys.exit(2)
 '

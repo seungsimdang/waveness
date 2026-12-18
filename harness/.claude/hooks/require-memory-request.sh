@@ -2,6 +2,7 @@
 # PreToolUse(Edit|Write|NotebookEdit, 파일 쓰는 Bash) 훅(차단): 사용자가 요청하지 않은 메모리 저장을 막음
 # 대상은 Claude 프로필의 projects/<프로젝트>/memory/ 아래 파일 쓰기, 읽기와 조회는 통과
 # 통과: 이번 턴 사용자 메시지(시작 메시지, 작업 중 queued_command, 질문 창 답)에 메모리 저장·갱신 요청 표현이 있음("메모리 업데이트해", "기억해" 등)
+# 질문 창 답은 고른 답만 기록되므로 메모리를 묻는 질문에 수정 쪽 답("업데이트" 등)을 고른 경우도 요청으로 봄
 # 부정 표현("메모리에 저장하지 마")과 동사 없이 "기억"만 들어 있는 문장은 요청으로 보지 않고, 요청보다 뒤에 온 부정 표현은 요청을 취소함
 # transcript를 읽지 못하면 막지 않고 통과, subagent 호출은 대상에서 제외
 
@@ -16,6 +17,9 @@ REQUEST = re.compile(r"(메모리|기억|memory)[^\n.?!]{0,12}?(업데이트|저
 DENIED = re.compile(r"(?:기억|메모리|memory|저장|remember)[^\n.!?]{0,26}(?:하지\s*(?:마|말|않)|말아|말고|안\s*해)|\b(?:do not|don.t|never)\s+(?:save|remember)", re.I)
 APPROVAL_ENDING = re.compile(r"^(?:해(?:\s*(?:줘|주세요))?|하(?:고|도록|라|세요)|해라|해주십시오|해\s*주시기\s*바랍니다|\s*(?:[.!\n]|$))")
 QUESTION_ENDING = re.compile(r"(?:[?？]|(?:수 있|가능|될까|하겠|인가|해도)[^.!\n]{0,16}$)")
+MEMORY_TOPIC = re.compile(r"메모리|기억|memory", re.I)
+ANSWER_VERB = re.compile(r"업데이트|저장|추가|갱신|기록|수정|삭제|정리|반영|update|save|add", re.I)
+ANSWER_REFUSAL = re.compile(r"안\s*함|않|말기|말고|보류|그대로|취소|두기")
 MARKERS = ("<hook_prompt", "<system-reminder", "<task-notification", "<agent-message", "[Request interrupted")
 
 try:
@@ -84,7 +88,13 @@ def text_of(entry):
         return ""
     answers = answers_of(entry)
     if answers is not None:
-        return "\n".join(str(value) for value in answers.values())
+        # 고른 답에는 대상이 빠지므로 메모리를 묻는 질문의 수정 쪽 답은 요청 문장으로 바꿔 판정함
+        return "\n".join(
+            "메모리 업데이트해"
+            if MEMORY_TOPIC.search(str(question)) and ANSWER_VERB.search(str(value)) and not ANSWER_REFUSAL.search(str(value)) and not DENIED.search(str(value))
+            else str(value)
+            for question, value in answers.items()
+        )
     content = (entry.get("message") or {}).get("content")
     if isinstance(content, str):
         return content
