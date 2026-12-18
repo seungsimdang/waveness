@@ -304,9 +304,12 @@ for (const tool of ['.claude', '.codex']) {
 		assert.equal(edit('/repo/.claude/hooks/sample.sh'), true);
 		assert.equal(edit('/repo/artifacts/task-team/report.md'), false);
 		assert.equal(edit('/Users/u/.claude/projects/p/memory/note.md'), false);
+
 		const tempRepo = realpathSync(mkdtempSync(join(tmpdir(), 'report-gate-repo-')));
+
 		try {
 			assert.equal(spawnSync('git', ['init', '-q', tempRepo], { env }).status, 0);
+
 			const tempEdit = file_path =>
 				run(
 					tool,
@@ -319,9 +322,11 @@ for (const tool of ['.claude', '.codex']) {
 					},
 					tempRepo
 				).stdout.includes('"ask"');
+
 			assert.equal(tempEdit(join(tempRepo, 'src/app/page.tsx')), true);
 			assert.equal(tempEdit(join(tempRepo, 'artifacts/report.md')), false);
 			assert.equal(tempEdit('/private/tmp/outside-report.txt'), false);
+
 			const agy = file_path =>
 				spawnSync('sh', [resolve(H, tool, 'hooks/confirm-edit-on-report-request.sh')], {
 					cwd: tempRepo,
@@ -333,11 +338,13 @@ for (const tool of ['.claude', '.codex']) {
 						tool_input: { file_path }
 					})
 				}).stdout.includes('"ask"');
+
 			assert.equal(agy(join(tempRepo, 'src/app/page.tsx')), true);
 			assert.equal(agy('/private/tmp/outside-report.txt'), false);
 		} finally {
 			rmSync(tempRepo, { recursive: true, force: true });
 		}
+
 		prompt('검토 후 보고하고 문제 있으면 고쳐');
 		assert.equal(edit('/repo/src/app/page.tsx'), false);
 		prompt('가능한 내용은 강제해');
@@ -699,6 +706,7 @@ test('위임 지시문이 git 무시 대상 파일을 절대경로 없이 상대
 
 		const spawn = (tool, tool_input) =>
 			run(tool, 'require-abs-path-for-ignored', { tool_input }, fixture).status;
+
 		const isolated = prompt => ({ prompt, isolation: 'worktree' });
 
 		for (const tool of ['.claude', '.codex']) {
@@ -1882,8 +1890,10 @@ test('재질문 차단이 풀린 상태에서 질문을 다음 메시지로 미�
 			}),
 			'block'
 		);
+
 		// 질문 응답 훅은 PreToolUse 시점에 같은 응답의 답을 볼 수 없어 Stop에만 등록
 		const { hooks } = JSON.parse(readFileSync(resolve(H, '.claude', 'settings.json'), 'utf8'));
+
 		const registered = event =>
 			hooks[event].some(group =>
 				group.hooks.some(({ command }) => command.includes('require-answer-before-edit'))
@@ -2057,8 +2067,20 @@ test('.claude 메모리 훅이 작업 중 메시지 뒤에 묻힌 저장 요청�
 
 		// 질문 창은 고른 답만 기록되므로 메모리를 묻는 질문의 수정 쪽 답은 요청으로 봄
 		const saveWithAnswer = (question, value) => {
-			const answer = JSON.stringify({ type: 'user', toolUseResult: { answers: { [question]: value } }, message: { role: 'user', content: [{ type: 'tool_result', content: value }] } });
-			writeFileSync(transcript, [JSON.stringify({ type: 'user', message: { role: 'user', content: '이어서 작업해' } }), answer].join('\n'));
+			const answer = JSON.stringify({
+				type: 'user',
+				toolUseResult: { answers: { [question]: value } },
+				message: { role: 'user', content: [{ type: 'tool_result', content: value }] }
+			});
+
+			writeFileSync(
+				transcript,
+				[
+					JSON.stringify({ type: 'user', message: { role: 'user', content: '이어서 작업해' } }),
+					answer
+				].join('\n')
+			);
+
 			return runIn(
 				'.claude',
 				'require-memory-request',
@@ -2071,6 +2093,7 @@ test('.claude 메모리 훅이 작업 중 메시지 뒤에 묻힌 저장 요청�
 				tmp
 			).status;
 		};
+
 		assert.equal(saveWithAnswer('메모리의 해시 항목을 고칠까요?', '업데이트'), 0);
 		assert.equal(saveWithAnswer('메모리의 해시 항목을 고칠까요?', '그대로 두기'), 2);
 		assert.equal(saveWithAnswer('메모리의 해시 항목을 고칠까요?', '저장하지 마'), 2);
@@ -2332,6 +2355,7 @@ for (const tool of ['.claude', '.codex']) {
 				again: 'allow',
 				called: false
 			});
+
 		// Stop은 같은 질문 묶음을 한 번만 막음
 		assert.deepEqual(decide(question, stop, unanswered), {
 			result: 'block',
@@ -2740,8 +2764,14 @@ test('하네스 편집 승인 판정은 작업 중 보낸 사용자 메시지(qu
 });
 
 test('하네스 편집 승인 판정은 질문 창 답에 질문 문장을 함께 넘긴다', () => {
-	const script = 'import sys; sys.path.insert(0, sys.argv[1]); from harness_edit_approval import message; print(message({"type": "user", "toolUseResult": {"answers": {"청사진 승인?": "승인", "메모리 수정?": "업데이트"}}})[1])';
-	const run = spawnSync('python3', ['-c', script, resolve(H, '.harness')], { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+	const script =
+		'import sys; sys.path.insert(0, sys.argv[1]); from harness_edit_approval import message; print(message({"type": "user", "toolUseResult": {"answers": {"청사진 승인?": "승인", "메모리 수정?": "업데이트"}}})[1])';
+
+	const run = spawnSync('python3', ['-c', script, resolve(H, '.harness')], {
+		encoding: 'utf8',
+		env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
+	});
+
 	assert.equal(run.status, 0, run.stderr);
 	assert.equal(run.stdout.trim(), '질문: 청사진 승인?\n답: 승인\n질문: 메모리 수정?\n답: 업데이트');
 });
@@ -2865,12 +2895,14 @@ else:
 	const approved = [blueprint(), message('user', '승인')];
 
 	assert.equal(call(approved).status, 0);
+
 	// 실제 명령의 저장소 루트 cd 접두어만 제거해 승인 해시와 비교
 	const bashInput = command => ({
 		hook_event_name: 'PreToolUse',
 		tool_name: 'Bash',
 		tool_input: { command }
 	});
+
 	const rootPrefixPlan = {
 		...plan,
 		changes: [
@@ -2880,6 +2912,7 @@ else:
 			}
 		]
 	};
+
 	assert.equal(
 		call(
 			[blueprint(rootPrefixPlan), message('user', '승인')],
@@ -2894,13 +2927,16 @@ else:
 		).status,
 		0
 	);
+
 	// 한 응답의 여러 계획 중 현재 저장소 계획을 선택하고 승인·파일 해시는 계속 확인
 	const otherPlan = { ...plan, root: join(project, 'other') };
+
 	const combined = (first, second) =>
 		message(
 			'assistant',
 			`<harness-plan>${JSON.stringify(first)}</harness-plan><harness-plan>${JSON.stringify(second)}</harness-plan>`
 		);
+
 	assert.equal(call([combined(otherPlan, plan), message('user', '승인')]).status, 0);
 	assert.equal(call([combined(plan, otherPlan), message('user', '승인')]).status, 0);
 	assert.equal(call([combined(otherPlan, plan)]).status, 2);
@@ -2953,7 +2989,9 @@ else:
 		]).status,
 		0
 	);
+
 	const requestWithQuestion = JSON.parse(readFileSync(join(project, 'judge-request.json'), 'utf8'));
+
 	assert.equal(requestWithQuestion.user_reply, '승인');
 	assert.deepEqual(requestWithQuestion.question_context, ['이 수정안을 승인할까요?']);
 	assert.equal(
@@ -3006,10 +3044,12 @@ else:
 		tool_name: 'Bash',
 		tool_input: { command: 'cp new.sh .claude/hooks/new.sh', description: '복사' }
 	};
+
 	const prefixed = {
 		...bash,
 		tool_input: { ...bash.tool_input, command: `cd ${project} && ${bash.tool_input.command}` }
 	};
+
 	const bashPlan = (input, digest = hash(input)) => ({
 		...plan,
 		changes: [{ before_sha256: { [file]: 'absent' }, edit_sha256: digest }]
@@ -3024,6 +3064,7 @@ else:
 		}).status,
 		2
 	);
+
 	// Claude Code가 채운 Edit의 replace_all 기본값 false는 빼고도 계획 해시와 대조함
 	const edit = {
 		...data,
@@ -3045,14 +3086,17 @@ else:
 		}).status,
 		2
 	);
+
 	// 차단 메시지에 훅이 계산한 편집 해시와 대상 파일 해시를 표시해 청사진과 바로 대조하게 함
 	const blocked = call([], edit);
+
 	assert.ok(blocked.stderr.includes(`edit_sha256=${hash(edit)}`));
 	assert.ok(blocked.stderr.includes('"absent"'));
 	assert.equal(call([message('user', `${file} 수정해`)]).status, 2);
 
 	// 인터프리터가 실행하는 하네스 스크립트 경로는 쓰기 대상이 아님, 같은 명령의 쓰기 대상이 하네스면 차단
 	const run = command => call([], { ...bash, tool_input: { command, description: '실행' } }).status;
+
 	assert.equal(run('grep -n "git mv" .claude/hooks/new.sh'), 0);
 	assert.equal(run('grep -n "git -C /tmp rm" .claude/hooks/new.sh'), 0);
 	assert.equal(run('printf "cd /tmp; x"'), 0);
@@ -3067,6 +3111,7 @@ else:
 	assert.equal(run('sh .claude/hooks/new.sh > out.log'), 0);
 	assert.equal(run('node .codex/run.mjs > .claude/hooks/new.sh'), 2);
 	assert.equal(run('cp new.sh .claude/hooks/new.sh'), 2);
+
 	const workdirCall = (command, workdir) =>
 		call([], { ...bash, tool_input: { command, workdir } }).status;
 
@@ -3085,7 +3130,9 @@ else:
 		2
 	);
 	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', project), 2);
+
 	const pythonWrite = `python3 -c 'from pathlib import Path; Path(".claude/hooks/new.sh").write_text("x")'`;
+
 	assert.equal(workdirCall(pythonWrite, join(project, 'other')), 0);
 	assert.equal(workdirCall(pythonWrite, project), 2);
 	assert.equal(
@@ -3130,6 +3177,7 @@ else:
 		0
 	);
 	assert.equal(run('echo "$(cat <<\'EOF\'\nx\nEOF\n)" > .claude/hooks/new.sh'), 2);
+
 	// python 코드(-c, heredoc)는 구문 분석으로 구한 쓰기 대상만 판정, 풀 수 없는 쓰기는 명령의 모든 경로를 대상으로 봄
 	const py = code => run(`python3 - <<'EOF'\n${code}\nEOF`);
 
@@ -3240,6 +3288,7 @@ print(json.dumps({"decision": decision, "evidence": text}, ensure_ascii=False))
 		0
 	);
 	assert.equal(readFileSync(callLog, 'utf8').trim().split('\n').length, 1);
+
 	// 판정기 응답 해석 실패는 1회 재호출로 판정
 	const flaky = join(project, 'judge-flaky.log');
 
@@ -3558,15 +3607,18 @@ for (const tool of ['.claude', '.codex']) {
 				}
 			});
 			assert.match(check(), /deny/);
+
 			const shellResult =
 				'<user_shell_command><command>sh example.sh</command><result>best practice 판단 적용</result></user_shell_command>';
+
 			const codexUser = text => ({
 				type: 'response_item',
 				payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] }
 			});
+
 			write(codexUser(shellResult));
 			assert.equal(check(), '');
-			write(codexUser(shellResult + '\nbest practice 판단해서 적용해'));
+			write(codexUser(`${shellResult}\nbest practice 판단해서 적용해`));
 			assert.match(check(), /deny/);
 			writeFileSync(transcript, 'not json');
 			assert.equal(check(), '');
@@ -3766,19 +3818,23 @@ test('판정기 명령은 런타임별 하나로 정하고 effort는 모두 medi
 	const [claudeKind, claude] = pick('/p/.claude/hooks/x.sh');
 	const [codexKind, codex] = pick('/p/.codex/hooks/x.sh');
 	const [codexSessionKind] = pick('/p/.claude/hooks/x.sh', '/u/.codex/sessions/2026/r.jsonl');
+
 	const [customCodexSessionKind] = pick(
 		'/p/.claude/hooks/x.sh',
 		'/u/orca/home/sessions/2026/r.jsonl',
 		'',
 		'/u/orca/home'
 	);
+
 	const [outsideCodexSessionKind] = pick(
 		'/p/.claude/hooks/x.sh',
 		'/u/orca/home/sessions-other/r.jsonl',
 		'',
 		'/u/orca/home'
 	);
+
 	const [agyKind, agy] = pick('/p/.codex/hooks/x.sh', '', 'antigravity');
+
 	const [agyCustomSessionKind] = pick(
 		'/p/.claude/hooks/x.sh',
 		'/u/orca/home/sessions/2026/r.jsonl',
@@ -3814,8 +3870,10 @@ test('판정기 명령은 런타임별 하나로 정하고 effort는 모두 medi
 
 test('Codex 검증 훅이 프로젝트 타입 검사와 실행 가능한 테스트를 요구한다', () => {
 	const repo = mkdtempSync(join(marks, 'workflow-gate-'));
+
 	const git = (...args) => {
 		const result = spawnSync('git', args, { cwd: repo, env, encoding: 'utf8' });
+
 		assert.equal(result.status, 0, result.stderr);
 	};
 
@@ -3857,15 +3915,19 @@ test('Codex 검증 훅이 프로젝트 타입 검사와 실행 가능한 테스�
 		});
 
 		assert.equal(result.status, 0, result.stderr);
+
 		return result.stdout;
 	};
+
 	const record = (command, exitCode = 0) => {
 		const extra = { tool_use_id: command };
 
 		runGate('PreToolUse', command, extra);
 		runGate('PostToolUse', command, { ...extra, tool_response: { exit_code: exitCode } });
 	};
+
 	const commit = () => runGate('PreToolUse', 'git commit -m fixture');
+
 	const recordAvailableChecks = () => {
 		record(lint.join(' '));
 		record(typecheck.join(' '));
@@ -3893,6 +3955,7 @@ test('Codex 검증 훅이 프로젝트 타입 검사와 실행 가능한 테스�
 test('Codex 조회 차단은 실제 사용자 금지 문장에 근거한다', () => {
 	withTmp('codex-read-scope-', tmp => {
 		const gate = resolve(H, '.codex/hooks/workflow-gate.py');
+
 		const program = [
 			'import runpy, sys',
 			'names = runpy.run_path(sys.argv[1])',
@@ -3903,11 +3966,13 @@ test('Codex 조회 차단은 실제 사용자 금지 문장에 근거한다', ()
 			'action["mutate"] = True',
 			'assert names["read_restrictions"](["설정 파일은 읽지 마"], action) == []'
 		].join('\n');
+
 		const result = spawnSync('python3', ['-c', program, gate], {
 			cwd: tmp,
 			encoding: 'utf8',
 			env
 		});
+
 		assert.equal(result.status, 0, result.stderr);
 	});
 });
@@ -3916,9 +3981,12 @@ test('Codex 종료 훅은 현재 턴의 진행 중 작업과 전체 완료 보�
 	withTmp('codex-stop-completion-', tmp => {
 		const transcript = join(tmp, 'transcript.jsonl');
 		const gate = resolve(H, '.codex/hooks/workflow-gate.py');
+
 		const program =
 			'import runpy,sys; print(runpy.run_path(sys.argv[1])["open_step_at_completion"](sys.argv[2],sys.argv[3]) or "")';
+
 		const user = { type: 'user_message', message: '충돌을 수정하고 검사해' };
+
 		const plan = status => [
 			{
 				type: 'function_call',
@@ -3928,25 +3996,32 @@ test('Codex 종료 훅은 현재 턴의 진행 중 작업과 전체 완료 보�
 			},
 			{ type: 'function_call_output', call_id: 'plan', output: 'Plan updated' }
 		];
+
 		const question = {
 			type: 'function_call',
 			name: 'request_user_input_async',
 			call_id: 'question'
 		};
+
 		const response = accepted => ({
 			type: 'function_call_output',
 			call_id: 'question',
 			output: JSON.stringify({ accepted })
 		});
+
 		const check = (entries, answer = '모두 완료했습니다.') => {
 			writeFileSync(transcript, entries.map(payload => JSON.stringify({ payload })).join('\n'));
+
 			const result = spawnSync('python3', ['-c', program, gate, transcript, answer], {
 				encoding: 'utf8',
 				env
 			});
+
 			assert.equal(result.status, 0, result.stderr);
+
 			return result.stdout.trim();
 		};
+
 		assert.equal(check([user, ...plan('in_progress')]), 'Hanwha 하네스 검사');
 		assert.equal(
 			check([user, ...plan('in_progress'), question, response(false)]),
@@ -3984,13 +4059,17 @@ test('Codex 종료 훅이 별도 작업 트리에서 검사한 최종 커밋의 
 		CODEX_WORKFLOW_GATE_DIR: join(fixture, 'state'),
 		CODEX_THREAD_ID: 'worktree-checks'
 	};
+
 	const hook = resolve(H, '.codex/hooks/workflow-gate.py');
+
 	const execute = (cwd, binary, args, input) => {
 		const result = spawnSync(binary, args, { cwd, env: gateEnv, encoding: 'utf8', input });
 
 		assert.equal(result.status, 0, result.stderr);
+
 		return result.stdout.trim();
 	};
+
 	const git = (cwd, ...args) =>
 		execute(cwd, 'git', [
 			'-c',
@@ -3999,6 +4078,7 @@ test('Codex 종료 훅이 별도 작업 트리에서 검사한 최종 커밋의 
 			'user.email=fixture@example.test',
 			...args
 		]);
+
 	const lint = 'pnpm exec eslint . --max-warnings 0';
 	const typecheck = 'pnpm exec tsc -b --pretty false';
 
@@ -4028,6 +4108,7 @@ test('Codex 종료 훅이 별도 작업 트리에서 검사한 최종 커밋의 
 				...extra
 			})
 		);
+
 	const record = (command, exitCode = 0) => {
 		const event = {
 			tool_name: 'Bash',
@@ -4038,9 +4119,11 @@ test('Codex 종료 훅이 별도 작업 트리에서 검사한 최종 커밋의 
 		runGate(worktree, 'PreToolUse', event);
 		runGate(worktree, 'PostToolUse', { ...event, tool_response: { exit_code: exitCode } });
 	};
+
 	const stop = (cwd = repo, session = 'worktree-checks') => {
 		runGate(cwd, 'UserPromptSubmit', { session_id: session, prompt: '최종 커밋을 검증해 보고해' });
 		runGate(cwd, 'Stop', { session_id: session, last_assistant_message: '커밋 검사 통과' });
+
 		return JSON.parse(readFileSync(requestFile, 'utf8')).verification;
 	};
 
@@ -4085,6 +4168,7 @@ test('Codex 종료 훅이 별도 작업 트리에서 검사한 최종 커밋의 
 	for (const result of Object.values(evidence.committed.checks)) {
 		assert.deepEqual(result, { snapshot: evidence.committed.snapshot, exit_code: 0 });
 	}
+
 	assert.match(
 		runGate(repo, 'PreToolUse', {
 			tool_name: 'Bash',
@@ -4222,6 +4306,7 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 			'### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n',
 			''
 		);
+
 		const denied = blueprintCheck([...start, codexAssistant(incomplete), codexUser('검토함')]);
 
 		assert.equal(denied.status, 2);
@@ -4240,13 +4325,16 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 
 		const approvalPlan = `<harness-plan>${JSON.stringify(plan)}</harness-plan>`;
 		const shownPlan = body => [...start, codexAssistant(body), codexUser('검토함')];
+
 		const visibleCommentary = value => ({
 			...codexAssistant(value),
 			payload: { ...codexAssistant(value).payload, phase: 'commentary' }
 		});
+
 		const boldBlueprint = blueprint
 			.replace(/^### ([^\n]+)$/gm, '**$1**')
 			.replace(/\| ([^|]+) \| 기존 훅의 역할 확인 \|/g, '- $1: 기존 훅의 역할 확인');
+
 		assert.equal(
 			blueprintCheck([...start, visibleCommentary(`${boldBlueprint}\n${approvalPlan}`)]).status,
 			0
@@ -4260,10 +4348,12 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 			]).status,
 			2
 		);
+
 		const inlineCases = boldBlueprint.replace(
 			'- 정상: 완성된 청사진 뒤 승인\n- 애매함: 일반 질문\n- 실패 위험: 청사진 누락',
 			'정상: 완료. 애매함: 일반 질문. 실패 위험: 누락.'
 		);
+
 		assert.equal(
 			blueprintCheck([...start, visibleCommentary(`${inlineCases}\n${approvalPlan}`)]).status,
 			0
@@ -4291,8 +4381,11 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 		};
 
 		const noTitle = blueprint.replace('## 수정 청사진\n', '');
+
 		assert.equal(blueprintCheck(shownPlan(`${noTitle}\n${approvalPlan}`)).status, 0);
+
 		const noTitleMissingElements = noTitle.replace(/### 하네스 7요소\n(?:\|[^\n]*\n){7}/, '');
+
 		assert.equal(
 			blueprintCheck([
 				...shownPlan(`${blueprint}\n${approvalPlan}`),
@@ -4301,10 +4394,12 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 			]).status,
 			2
 		);
+
 		const noTitleIncomplete = noTitle.replace(
 			'### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n',
 			''
 		);
+
 		assert.equal(
 			blueprintCheck([
 				...shownPlan(`${blueprint}\n${approvalPlan}`),
@@ -4472,6 +4567,7 @@ test('Claude·Codex 훅 설정에 require-korean-todo가 등록돼 있다', () =
 	const claudePre = JSON.stringify(
 		JSON.parse(readFileSync(resolve(H, '.claude/settings.json'), 'utf8')).hooks.PreToolUse
 	);
+
 	const codexPre = JSON.stringify(
 		JSON.parse(readFileSync(resolve(H, '.codex/hooks.json'), 'utf8')).hooks.PreToolUse
 	);
