@@ -4035,6 +4035,8 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 
 		const noTitle = blueprint.replace('## 수정 청사진\n', '');
 		assert.equal(blueprintCheck(shownPlan(`${noTitle}\n${approvalPlan}`)).status, 0);
+		const noTitleMissingElements = noTitle.replace(/### 하네스 7요소\n(?:\|[^\n]*\n){7}/, '');
+		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexAssistant(`${noTitleMissingElements}\n${approvalPlan}`), codexUser('검토함')]).status, 2);
 		const noTitleIncomplete = noTitle.replace('### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n', '');
 		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexAssistant(`${noTitleIncomplete}\n${approvalPlan}`), codexUser('검토함')]).status, 2);
 		assert.equal(blueprintCheck(shownPlan(blueprint)).status, 2);
@@ -4053,6 +4055,12 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexSkillCall]).status, 0);
 		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexUser('다른 훅을 새로 수정해'), codexSkillCall]).status, 2);
 		assert.equal(blueprintCheck([...shownPlan(`${incomplete}\n${approvalPlan}`), codexSkillCall]).status, 2);
+
+		// 같은 작업에서 스킬을 다시 읽어도 화면에 제시한 청사진을 잃지 않음
+		assert.equal(blueprintCheck([...start, codexAssistant(`${blueprint}\n${approvalPlan}`), codexUser('이어서 진행해'), codexSkillCall]).status, 0);
+		// 새로운 작업의 스킬 재독에는 이전 작업의 청사진을 재사용하지 않음
+		assert.equal(blueprintCheck([...start, codexAssistant(blueprint), codexUser('다른 훅을 새로 수정해'), codexSkillCall]).status, 2);
+		assert.equal(blueprintCheck([...start, codexAssistant(incomplete), codexUser('이어서 진행해'), codexSkillCall]).status, 2);
 
 		const codexConfig = JSON.parse(readFileSync(resolve(H, '.codex/hooks.json'), 'utf8'));
 		const preTools = JSON.stringify(codexConfig.hooks.PreToolUse);
