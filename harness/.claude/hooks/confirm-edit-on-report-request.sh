@@ -10,11 +10,24 @@ input=$(cat)
 event=$(printf '%s' "$input" | jq -r '.hook_event_name // empty' 2>/dev/null)
 session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)
 
+is_report_artifact() {
+  case "$path" in
+    */artifacts/*|artifacts/*|*/projects/*/memory/*) return 0 ;;
+  esac
+  root=$(git rev-parse --show-toplevel 2>/dev/null)
+  resolved=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$path" 2>/dev/null)
+  case "$resolved" in
+    "$root"/*) [ -n "$root" ] && return 1 ;;
+  esac
+  case "$path" in
+    /tmp/*|/private/tmp/*|"${TMPDIR:-/nonexistent}"*) return 0 ;;
+  esac
+  return 1
+}
+
 if [ "${HARNESS_RUNTIME:-}" = antigravity ] && [ "$event" = "PreToolUse" ]; then
   path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' 2>/dev/null)
-  case "$path" in
-    */artifacts/*|artifacts/*|*/projects/*/memory/*|/tmp/*|/private/tmp/*|"${TMPDIR:-/nonexistent}"*) exit 0 ;;
-  esac
+  is_report_artifact && exit 0
   prompt=$(printf '%s' "$input" | python3 -c '
 import json, re, sys
 
@@ -101,9 +114,7 @@ path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebo
 
 # 보고서·메모리·임시 파일 작성은 보고 작업의 일부라 확인 없이 허용
 # 메모리 위치는 CLAUDE_CONFIG_DIR에 따라 ~/.claude 밖(예: Orca 프로필)일 수 있어 projects/*/memory만 봄
-case "$path" in
-  */artifacts/*|artifacts/*|*/projects/*/memory/*|/tmp/*|/private/tmp/*|"${TMPDIR:-/nonexistent}"*) exit 0 ;;
-esac
+is_report_artifact && exit 0
 
 reason="이번 요청은 판단·검토 후 보고로 보입니다(${path}). 실제로 수정을 원하셨다면 승인하세요."
 jq -n --arg r "$reason" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:$r}}'
