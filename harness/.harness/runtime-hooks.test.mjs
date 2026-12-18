@@ -308,17 +308,31 @@ for (const tool of ['.claude', '.codex']) {
 		try {
 			assert.equal(spawnSync('git', ['init', '-q', tempRepo], { env }).status, 0);
 			const tempEdit = file_path =>
-				run(tool, 'confirm-edit-on-report-request', {
-					hook_event_name: 'PreToolUse', session_id: session,
-					tool_name: 'Edit', tool_input: { file_path }
-				}, tempRepo).stdout.includes('"ask"');
+				run(
+					tool,
+					'confirm-edit-on-report-request',
+					{
+						hook_event_name: 'PreToolUse',
+						session_id: session,
+						tool_name: 'Edit',
+						tool_input: { file_path }
+					},
+					tempRepo
+				).stdout.includes('"ask"');
 			assert.equal(tempEdit(join(tempRepo, 'src/app/page.tsx')), true);
 			assert.equal(tempEdit(join(tempRepo, 'artifacts/report.md')), false);
 			assert.equal(tempEdit('/private/tmp/outside-report.txt'), false);
-			const agy = file_path => spawnSync('sh', [resolve(H, tool, 'hooks/confirm-edit-on-report-request.sh')], {
-				cwd: tempRepo, env: { ...env, HARNESS_RUNTIME: 'antigravity' }, encoding: 'utf8',
-				input: JSON.stringify({ hook_event_name: 'PreToolUse', last_user_input: '검토 후 보고해', tool_input: { file_path } })
-			}).stdout.includes('"ask"');
+			const agy = file_path =>
+				spawnSync('sh', [resolve(H, tool, 'hooks/confirm-edit-on-report-request.sh')], {
+					cwd: tempRepo,
+					env: { ...env, HARNESS_RUNTIME: 'antigravity' },
+					encoding: 'utf8',
+					input: JSON.stringify({
+						hook_event_name: 'PreToolUse',
+						last_user_input: '검토 후 보고해',
+						tool_input: { file_path }
+					})
+				}).stdout.includes('"ask"');
 			assert.equal(agy(join(tempRepo, 'src/app/page.tsx')), true);
 			assert.equal(agy('/private/tmp/outside-report.txt'), false);
 		} finally {
@@ -1769,7 +1783,10 @@ test('결정 질문 경로 훅이 질문 창 없이 텍스트로 쓴 결정 질�
 		assert.equal(decide(question, prompt, denied), 'block');
 		assert.equal(decide(question, answered, prompt), 'block');
 		assert.equal(decide('남은 결정은 다음 메시지 후 질문 창으로 여쭙겠습니다.', prompt), 'allow');
-		assert.equal(decide('승인해 주시면 적용합니다. 다음 메시지 후 질문 창으로 묻겠습니다.', prompt), 'allow');
+		assert.equal(
+			decide('승인해 주시면 적용합니다. 다음 메시지 후 질문 창으로 묻겠습니다.', prompt),
+			'allow'
+		);
 		assert.equal(decide('어느 쪽으로 진행할지 다음 문장에 알려 주세요.', prompt), 'block');
 		assert.equal(decide('오류 메시지를 알려 주세요.', prompt), 'allow');
 		assert.equal(decide('> 어느 쪽으로 할까요?\n\n인용한 질문에 답합니다.', prompt), 'allow');
@@ -2037,6 +2054,27 @@ test('.claude 메모리 훅이 작업 중 메시지 뒤에 묻힌 저장 요청�
 
 		assert.equal(saveWithRejected('메모리 업데이트해'), 0);
 		assert.equal(saveWithRejected('이것도 오탐임?'), 2);
+
+		// 질문 창은 고른 답만 기록되므로 메모리를 묻는 질문의 수정 쪽 답은 요청으로 봄
+		const saveWithAnswer = (question, value) => {
+			const answer = JSON.stringify({ type: 'user', toolUseResult: { answers: { [question]: value } }, message: { role: 'user', content: [{ type: 'tool_result', content: value }] } });
+			writeFileSync(transcript, [JSON.stringify({ type: 'user', message: { role: 'user', content: '이어서 작업해' } }), answer].join('\n'));
+			return runIn(
+				'.claude',
+				'require-memory-request',
+				{
+					hook_event_name: 'PreToolUse',
+					tool_name: 'Write',
+					tool_input: { file_path: '/home/u/.claude/projects/p/memory/a.md' },
+					transcript_path: transcript
+				},
+				tmp
+			).status;
+		};
+		assert.equal(saveWithAnswer('메모리의 해시 항목을 고칠까요?', '업데이트'), 0);
+		assert.equal(saveWithAnswer('메모리의 해시 항목을 고칠까요?', '그대로 두기'), 2);
+		assert.equal(saveWithAnswer('메모리의 해시 항목을 고칠까요?', '저장하지 마'), 2);
+		assert.equal(saveWithAnswer('청사진을 승인하시나요?', '업데이트'), 2);
 	});
 });
 
@@ -2326,10 +2364,27 @@ for (const tool of ['.claude', '.codex']) {
 		assert.equal(decide('D16 답변 기록해', stop, unanswered, []).called, false);
 
 		// 답변 요구 지시도 판정기에 넘김
-		assert.equal(decide('확인하고 다시 답변해', stop, `echo '{"unanswered": "확인하고 다시 답변해"}'`).result, 'block');
+		assert.equal(
+			decide('확인하고 다시 답변해', stop, `echo '{"unanswered": "확인하고 다시 답변해"}'`).result,
+			'block'
+		);
 		assert.equal(decide('설명해', stop, `echo '{"unanswered": "설명해"}'`).result, 'block');
-		assert.equal(decide('승인해도 될까요?', stop, `echo '{"unanswered": "제가 한 질문인가요?"}'`).result, 'allow');
-		assert.equal(decide('승인', stop, unanswered, undefined, undefined, [{ type: 'attachment', attachment: { type: 'queued_command', prompt: '<hook_prompt>제가 한 질문인가요?</hook_prompt>' } }]).called, false);
+		assert.equal(
+			decide('승인해도 될까요?', stop, `echo '{"unanswered": "제가 한 질문인가요?"}'`).result,
+			'allow'
+		);
+		assert.equal(
+			decide('승인', stop, unanswered, undefined, undefined, [
+				{
+					type: 'attachment',
+					attachment: {
+						type: 'queued_command',
+						prompt: '<hook_prompt>제가 한 질문인가요?</hook_prompt>'
+					}
+				}
+			]).called,
+			false
+		);
 		// 작업 뒤 결과 보고를 요구하는 지시는 판정기를 부르지 않음
 		assert.equal(
 			decide('메모리 업데이트하고 훅으로 강제할 수 있는지 검토 후 보고해', stop, unanswered).called,
@@ -2573,11 +2628,19 @@ test('코덱스 완료 주장 검사가 실제 JSONL의 최신 사용자 요청�
 				},
 				{
 					type: 'response_item',
-					payload: { type: 'function_call_output', call_id: 'first', output: 'PermissionError: remaining.test.mjs' }
+					payload: {
+						type: 'function_call_output',
+						call_id: 'first',
+						output: 'PermissionError: remaining.test.mjs'
+					}
 				},
 				{
 					type: 'response_item',
-					payload: { type: 'function_call_output', call_id: 'retry', output: 'CURRENT-RESIDUE: remaining.test.mjs' }
+					payload: {
+						type: 'function_call_output',
+						call_id: 'retry',
+						output: 'CURRENT-RESIDUE: remaining.test.mjs'
+					}
 				},
 				{
 					type: 'response_item',
@@ -2619,7 +2682,10 @@ test('코덱스 완료 주장 검사가 실제 JSONL의 최신 사용자 요청�
 		assert.ok(prompt.includes('임시 파일 남기지 마'));
 		assert.ok(prompt.includes('update_plan:'));
 		assert.ok(prompt.includes('in_progress'));
-		assert.ok(prompt.indexOf('call_id=first: PermissionError') < prompt.indexOf('call_id=retry: CURRENT-RESIDUE'));
+		assert.ok(
+			prompt.indexOf('call_id=first: PermissionError') <
+				prompt.indexOf('call_id=retry: CURRENT-RESIDUE')
+		);
 		assert.ok(prompt.includes('동일 대상의 후속 성공이나 읽기 확인'));
 		assert.ok(prompt.includes('EARLIER-EXPLANATION'));
 		assert.ok(!prompt.includes('OLD-EVIDENCE'));
@@ -2671,6 +2737,13 @@ test('하네스 편집 승인 판정은 작업 중 보낸 사용자 메시지(qu
 
 	assert.equal(run.status, 0, run.stderr);
 	assert.equal(run.stdout.trim(), "('user', 'ㄱㄱ')");
+});
+
+test('하네스 편집 승인 판정은 질문 창 답에 질문 문장을 함께 넘긴다', () => {
+	const script = 'import sys; sys.path.insert(0, sys.argv[1]); from harness_edit_approval import message; print(message({"type": "user", "toolUseResult": {"answers": {"청사진 승인?": "승인", "메모리 수정?": "업데이트"}}})[1])';
+	const run = spawnSync('python3', ['-c', script, resolve(H, '.harness')], { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+	assert.equal(run.status, 0, run.stderr);
+	assert.equal(run.stdout.trim(), '질문: 청사진 승인?\n답: 승인\n질문: 메모리 수정?\n답: 업데이트');
 });
 
 test('하네스 편집은 승인된 전체 경로·파일 상태·편집 내용이 일치할 때만 허용', () => {
@@ -2793,17 +2866,51 @@ else:
 
 	assert.equal(call(approved).status, 0);
 	// 실제 명령의 저장소 루트 cd 접두어만 제거해 승인 해시와 비교
-	const bashInput = command => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
-	const rootPrefixPlan = { ...plan, changes: [{ before_sha256: { [file]: 'absent' }, edit_sha256: hash(bashInput('touch .claude/hooks/new.sh')) }] };
-	assert.equal(call([blueprint(rootPrefixPlan), message('user', '승인')], bashInput(`cd "${project}" && touch .claude/hooks/new.sh`)).status, 0);
-	assert.equal(call([blueprint(rootPrefixPlan), message('user', '승인')], bashInput('cd /tmp && touch .claude/hooks/new.sh')).status, 0);
+	const bashInput = command => ({
+		hook_event_name: 'PreToolUse',
+		tool_name: 'Bash',
+		tool_input: { command }
+	});
+	const rootPrefixPlan = {
+		...plan,
+		changes: [
+			{
+				before_sha256: { [file]: 'absent' },
+				edit_sha256: hash(bashInput('touch .claude/hooks/new.sh'))
+			}
+		]
+	};
+	assert.equal(
+		call(
+			[blueprint(rootPrefixPlan), message('user', '승인')],
+			bashInput(`cd "${project}" && touch .claude/hooks/new.sh`)
+		).status,
+		0
+	);
+	assert.equal(
+		call(
+			[blueprint(rootPrefixPlan), message('user', '승인')],
+			bashInput('cd /tmp && touch .claude/hooks/new.sh')
+		).status,
+		0
+	);
 	// 한 응답의 여러 계획 중 현재 저장소 계획을 선택하고 승인·파일 해시는 계속 확인
 	const otherPlan = { ...plan, root: join(project, 'other') };
-	const combined = (first, second) => message('assistant', `<harness-plan>${JSON.stringify(first)}</harness-plan><harness-plan>${JSON.stringify(second)}</harness-plan>`);
+	const combined = (first, second) =>
+		message(
+			'assistant',
+			`<harness-plan>${JSON.stringify(first)}</harness-plan><harness-plan>${JSON.stringify(second)}</harness-plan>`
+		);
 	assert.equal(call([combined(otherPlan, plan), message('user', '승인')]).status, 0);
 	assert.equal(call([combined(plan, otherPlan), message('user', '승인')]).status, 0);
 	assert.equal(call([combined(otherPlan, plan)]).status, 2);
-	assert.equal(call([combined(otherPlan, plan), message('user', '승인')], { ...data, tool_input: { ...data.tool_input, content: 'different' } }).status, 2);
+	assert.equal(
+		call([combined(otherPlan, plan), message('user', '승인')], {
+			...data,
+			tool_input: { ...data.tool_input, content: 'different' }
+		}).status,
+		2
+	);
 	assert.equal(call([blueprint(), message('user', '승인'), blueprint(otherPlan)]).status, 2);
 	// 계획과 승인 사이의 중단 표시·직접 실행 명령 기록은 판정기로 보내지 않아 판정기 실패가 승인을 끊지 않음
 	assert.equal(
@@ -2850,7 +2957,13 @@ else:
 	assert.equal(requestWithQuestion.user_reply, '승인');
 	assert.deepEqual(requestWithQuestion.question_context, ['이 수정안을 승인할까요?']);
 	assert.equal(
-		call([blueprint(), message('user', '<send_user_message_question_reply>[{"answer":"승인 취소","question":"승인합니다"}]</send_user_message_question_reply>')]).status,
+		call([
+			blueprint(),
+			message(
+				'user',
+				'<send_user_message_question_reply>[{"answer":"승인 취소","question":"승인합니다"}]</send_user_message_question_reply>'
+			)
+		]).status,
 		2
 	);
 	assert.equal(call([blueprint()]).status, 2);
@@ -2932,6 +3045,10 @@ else:
 		}).status,
 		2
 	);
+	// 차단 메시지에 훅이 계산한 편집 해시와 대상 파일 해시를 표시해 청사진과 바로 대조하게 함
+	const blocked = call([], edit);
+	assert.ok(blocked.stderr.includes(`edit_sha256=${hash(edit)}`));
+	assert.ok(blocked.stderr.includes('"absent"'));
 	assert.equal(call([message('user', `${file} 수정해`)]).status, 2);
 
 	// 인터프리터가 실행하는 하네스 스크립트 경로는 쓰기 대상이 아님, 같은 명령의 쓰기 대상이 하네스면 차단
@@ -2954,19 +3071,42 @@ else:
 		call([], { ...bash, tool_input: { command, workdir } }).status;
 
 	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', join(project, 'other')), 0);
-	assert.equal(call([], { ...bash, cwd: join(project, "other"), tool_input: { command: "cp new.sh .claude/hooks/new.sh" } }).status, 0);
-	assert.equal(call([], { ...bash, cwd: project, tool_input: { command: "cp new.sh .claude/hooks/new.sh" } }).status, 2);
+	assert.equal(
+		call([], {
+			...bash,
+			cwd: join(project, 'other'),
+			tool_input: { command: 'cp new.sh .claude/hooks/new.sh' }
+		}).status,
+		0
+	);
+	assert.equal(
+		call([], { ...bash, cwd: project, tool_input: { command: 'cp new.sh .claude/hooks/new.sh' } })
+			.status,
+		2
+	);
 	assert.equal(workdirCall('cp new.sh .claude/hooks/new.sh', project), 2);
 	const pythonWrite = `python3 -c 'from pathlib import Path; Path(".claude/hooks/new.sh").write_text("x")'`;
 	assert.equal(workdirCall(pythonWrite, join(project, 'other')), 0);
 	assert.equal(workdirCall(pythonWrite, project), 2);
-	assert.equal(workdirCall(`cd ${project} && touch .claude/hooks/new.sh`, join(project, 'other')), 2);
+	assert.equal(
+		workdirCall(`cd ${project} && touch .claude/hooks/new.sh`, join(project, 'other')),
+		2
+	);
 	assert.equal(workdirCall('cd .. && touch .claude/hooks/new.sh', join(project, 'other')), 2);
-	assert.equal(workdirCall(`cd ${project} && cp new.sh .claude/hooks/new.sh`, join(project, 'other')), 2);
+	assert.equal(
+		workdirCall(`cd ${project} && cp new.sh .claude/hooks/new.sh`, join(project, 'other')),
+		2
+	);
 	assert.equal(run(`cd "${join(project, 'other')}" && cp new.sh .claude/hooks/new.sh`), 0);
 	assert.equal(run(`cd "${project}" && cp new.sh .claude/hooks/new.sh`), 2);
-	assert.equal(run(`cd "${join(project, 'other')}" && cd "${project}" && cp new.sh .claude/hooks/new.sh`), 2);
-	assert.equal(run(`cd "${join(project, 'other')}" && git -C "${project}" rm .claude/hooks/new.sh`), 2);
+	assert.equal(
+		run(`cd "${join(project, 'other')}" && cd "${project}" && cp new.sh .claude/hooks/new.sh`),
+		2
+	);
+	assert.equal(
+		run(`cd "${join(project, 'other')}" && git -C "${project}" rm .claude/hooks/new.sh`),
+		2
+	);
 	assert.equal(run(`git -C "${project}" status --short`), 0);
 	assert.equal(run('cp new.sh .claude/hooks/new.sh'), 2);
 	// 따옴표 안 >는 리다이렉트가 아님, -c 뒤 셸 코드와 따옴표로 감싼 대상의 리다이렉트는 판정
@@ -2984,19 +3124,29 @@ else:
 	assert.equal(run("python3 - <<'EOF'\nopen('.claude/hooks/new.sh', 'w')\nEOF"), 2);
 	// $(cat <<EOF ... EOF) 치환 본문은 문자열 데이터, 치환 결과를 하네스로 리다이렉트하면 판정
 	assert.equal(
-		run("git add .claude/hooks/new.sh && git commit -m \"$(cat <<'EOF'\nfix: git rm 정리\nEOF\n)\""),
+		run(
+			'git add .claude/hooks/new.sh && git commit -m "$(cat <<\'EOF\'\nfix: git rm 정리\nEOF\n)"'
+		),
 		0
 	);
-	assert.equal(run("echo \"$(cat <<'EOF'\nx\nEOF\n)\" > .claude/hooks/new.sh"), 2);
+	assert.equal(run('echo "$(cat <<\'EOF\'\nx\nEOF\n)" > .claude/hooks/new.sh'), 2);
 	// python 코드(-c, heredoc)는 구문 분석으로 구한 쓰기 대상만 판정, 풀 수 없는 쓰기는 명령의 모든 경로를 대상으로 봄
 	const py = code => run(`python3 - <<'EOF'\n${code}\nEOF`);
 
-	assert.equal(py("s = open('.claude/hooks/new.sh').read()\nopen('out.txt', 'w').write(s.replace('a', 'b'))"), 0);
 	assert.equal(
-		run("S=tmp; python3 - \"$S\" <<'EOF'\nimport sys\np = sys.argv[1] + '/a.py'\nopen(p, 'w').write(open('.claude/hooks/new.sh').read())\nEOF"),
+		py("s = open('.claude/hooks/new.sh').read()\nopen('out.txt', 'w').write(s.replace('a', 'b'))"),
 		0
 	);
-	assert.equal(run(`python3 -c 'open("out.txt", "w").write(open(".claude/hooks/new.sh").read())'`), 0);
+	assert.equal(
+		run(
+			"S=tmp; python3 - \"$S\" <<'EOF'\nimport sys\np = sys.argv[1] + '/a.py'\nopen(p, 'w').write(open('.claude/hooks/new.sh').read())\nEOF"
+		),
+		0
+	);
+	assert.equal(
+		run(`python3 -c 'open("out.txt", "w").write(open(".claude/hooks/new.sh").read())'`),
+		0
+	);
 	assert.equal(py("from pathlib import Path\nPath('.claude/hooks/new.sh').write_text('x')"), 2);
 	assert.equal(py("import shutil\nshutil.copy('a', '.claude/hooks/new.sh')"), 2);
 	assert.equal(py("import os\nos.remove('.claude/hooks/new.sh')"), 2);
@@ -3004,13 +3154,29 @@ else:
 	assert.equal(py("import subprocess\nsubprocess.run(['cp', 'a', '.claude/hooks/new.sh'])"), 2);
 	assert.equal(run("cd .claude/hooks && python3 - <<'EOF'\nopen('new.sh', 'w')\nEOF"), 2);
 	// 대입은 문장 순서대로, 함수는 호출 인자로, subprocess·$(...)·상수 목록 for는 실행할 명령으로 판정, eval은 판정할 수 없음
-	assert.equal(py("p = '.claude/hooks/new.sh'\ns = open(p).read()\np = 'out.txt'\nopen(p, 'w').write(s)"), 0);
+	assert.equal(
+		py("p = '.claude/hooks/new.sh'\ns = open(p).read()\np = 'out.txt'\nopen(p, 'w').write(s)"),
+		0
+	);
 	assert.equal(py("p = 'out.txt'\nopen(p, 'w')\np = '.claude/hooks/new.sh'\nopen(p, 'w')"), 2);
-	assert.equal(py("def rep(p):\n    open(p, 'w')\nrep('out.txt')\nprint(open('.claude/hooks/new.sh').read())"), 0);
+	assert.equal(
+		py("def rep(p):\n    open(p, 'w')\nrep('out.txt')\nprint(open('.claude/hooks/new.sh').read())"),
+		0
+	);
 	assert.equal(py("def rep(p):\n    open(p, 'w')\nrep('.claude/hooks/new.sh')"), 2);
 	assert.equal(py("import subprocess\nsubprocess.run(['sh', '.claude/hooks/new.sh'])"), 0);
-	assert.equal(py("import os, subprocess\nhook = os.path.join(os.getcwd(), 'x.sh')\nsubprocess.run(['sh', hook])\nprint(open('.claude/hooks/new.sh').read())"), 0);
-	assert.equal(py("for t in ('a', 'b'):\n    open(t + '.txt', 'w')\nprint(open('.claude/hooks/new.sh').read())"), 0);
+	assert.equal(
+		py(
+			"import os, subprocess\nhook = os.path.join(os.getcwd(), 'x.sh')\nsubprocess.run(['sh', hook])\nprint(open('.claude/hooks/new.sh').read())"
+		),
+		0
+	);
+	assert.equal(
+		py(
+			"for t in ('a', 'b'):\n    open(t + '.txt', 'w')\nprint(open('.claude/hooks/new.sh').read())"
+		),
+		0
+	);
 	assert.equal(py("for t in ('new',):\n    open('.claude/hooks/' + t + '.sh', 'w')"), 2);
 	assert.equal(run('for t in a b; do cp .claude/hooks/new.sh out-$t.sh; done'), 0);
 	assert.equal(run('for t in new; do cp a .claude/hooks/$t.sh; done'), 2);
@@ -3164,7 +3330,9 @@ for (const tool of ['.claude', '.codex'])
 		);
 		assert.equal(edit().stdout.trim(), '');
 		submit('판단 후 보고만 해');
-		submit('<send_user_message_question_reply>[{"answer":"해시 청사진대로 적용 후 커밋·푸시", "question":"수정을 승인할까요?"}]</send_user_message_question_reply>');
+		submit(
+			'<send_user_message_question_reply>[{"answer":"해시 청사진대로 적용 후 커밋·푸시", "question":"수정을 승인할까요?"}]</send_user_message_question_reply>'
+		);
 		assert.equal(edit().stdout.trim(), '');
 		if (tool === '.codex') {
 			submit('“청사진대로 적용 (권장)” 문구를 검토하고 보고만 해');
@@ -3390,8 +3558,12 @@ for (const tool of ['.claude', '.codex']) {
 				}
 			});
 			assert.match(check(), /deny/);
-			const shellResult = '<user_shell_command><command>sh example.sh</command><result>best practice 판단 적용</result></user_shell_command>';
-			const codexUser = text => ({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+			const shellResult =
+				'<user_shell_command><command>sh example.sh</command><result>best practice 판단 적용</result></user_shell_command>';
+			const codexUser = text => ({
+				type: 'response_item',
+				payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] }
+			});
 			write(codexUser(shellResult));
 			assert.equal(check(), '');
 			write(codexUser(shellResult + '\nbest practice 판단해서 적용해'));
@@ -3409,7 +3581,10 @@ for (const tool of ['.claude', '.codex'])
 			const captured = join(tmp, 'prompt.txt');
 			const bin = join(tmp, 'judge.sh');
 
-			writeFileSync(bin, `#!/bin/sh\ncat >"${captured}"\necho '{"unanswered": "왜 순서를 바꿈?"}'\n`);
+			writeFileSync(
+				bin,
+				`#!/bin/sh\ncat >"${captured}"\necho '{"unanswered": "왜 순서를 바꿈?"}'\n`
+			);
 			chmodSync(bin, 0o755);
 
 			const write = entries =>
@@ -3591,16 +3766,34 @@ test('판정기 명령은 런타임별 하나로 정하고 effort는 모두 medi
 	const [claudeKind, claude] = pick('/p/.claude/hooks/x.sh');
 	const [codexKind, codex] = pick('/p/.codex/hooks/x.sh');
 	const [codexSessionKind] = pick('/p/.claude/hooks/x.sh', '/u/.codex/sessions/2026/r.jsonl');
-	const [customCodexSessionKind] = pick('/p/.claude/hooks/x.sh', '/u/orca/home/sessions/2026/r.jsonl', '', '/u/orca/home');
-	const [outsideCodexSessionKind] = pick('/p/.claude/hooks/x.sh', '/u/orca/home/sessions-other/r.jsonl', '', '/u/orca/home');
+	const [customCodexSessionKind] = pick(
+		'/p/.claude/hooks/x.sh',
+		'/u/orca/home/sessions/2026/r.jsonl',
+		'',
+		'/u/orca/home'
+	);
+	const [outsideCodexSessionKind] = pick(
+		'/p/.claude/hooks/x.sh',
+		'/u/orca/home/sessions-other/r.jsonl',
+		'',
+		'/u/orca/home'
+	);
 	const [agyKind, agy] = pick('/p/.codex/hooks/x.sh', '', 'antigravity');
-	const [agyCustomSessionKind] = pick('/p/.claude/hooks/x.sh', '/u/orca/home/sessions/2026/r.jsonl', 'antigravity', '/u/orca/home');
+	const [agyCustomSessionKind] = pick(
+		'/p/.claude/hooks/x.sh',
+		'/u/orca/home/sessions/2026/r.jsonl',
+		'antigravity',
+		'/u/orca/home'
+	);
 
 	assert.deepEqual(
 		[claudeKind, codexKind, codexSessionKind, agyKind],
 		['claude', 'codex', 'codex', 'antigravity']
 	);
-	assert.deepEqual([customCodexSessionKind, outsideCodexSessionKind, agyCustomSessionKind], ['codex', 'claude', 'antigravity']);
+	assert.deepEqual(
+		[customCodexSessionKind, outsideCodexSessionKind, agyCustomSessionKind],
+		['codex', 'claude', 'antigravity']
+	);
 	assert.deepEqual(claude.slice(0, 8), [
 		'claude',
 		'-p',
@@ -3711,7 +3904,9 @@ test('Codex 조회 차단은 실제 사용자 금지 문장에 근거한다', ()
 			'assert names["read_restrictions"](["설정 파일은 읽지 마"], action) == []'
 		].join('\n');
 		const result = spawnSync('python3', ['-c', program, gate], {
-			cwd: tmp, encoding: 'utf8', env
+			cwd: tmp,
+			encoding: 'utf8',
+			env
 		});
 		assert.equal(result.status, 0, result.stderr);
 	});
@@ -3721,22 +3916,42 @@ test('Codex 종료 훅은 현재 턴의 진행 중 작업과 전체 완료 보�
 	withTmp('codex-stop-completion-', tmp => {
 		const transcript = join(tmp, 'transcript.jsonl');
 		const gate = resolve(H, '.codex/hooks/workflow-gate.py');
-		const program = 'import runpy,sys; print(runpy.run_path(sys.argv[1])["open_step_at_completion"](sys.argv[2],sys.argv[3]) or "")';
+		const program =
+			'import runpy,sys; print(runpy.run_path(sys.argv[1])["open_step_at_completion"](sys.argv[2],sys.argv[3]) or "")';
 		const user = { type: 'user_message', message: '충돌을 수정하고 검사해' };
 		const plan = status => [
-			{ type: 'function_call', name: 'update_plan', call_id: 'plan', arguments: JSON.stringify({ plan: [{ step: 'Hanwha 하네스 검사', status }] }) },
+			{
+				type: 'function_call',
+				name: 'update_plan',
+				call_id: 'plan',
+				arguments: JSON.stringify({ plan: [{ step: 'Hanwha 하네스 검사', status }] })
+			},
 			{ type: 'function_call_output', call_id: 'plan', output: 'Plan updated' }
 		];
-		const question = { type: 'function_call', name: 'request_user_input_async', call_id: 'question' };
-		const response = accepted => ({ type: 'function_call_output', call_id: 'question', output: JSON.stringify({ accepted }) });
+		const question = {
+			type: 'function_call',
+			name: 'request_user_input_async',
+			call_id: 'question'
+		};
+		const response = accepted => ({
+			type: 'function_call_output',
+			call_id: 'question',
+			output: JSON.stringify({ accepted })
+		});
 		const check = (entries, answer = '모두 완료했습니다.') => {
 			writeFileSync(transcript, entries.map(payload => JSON.stringify({ payload })).join('\n'));
-			const result = spawnSync('python3', ['-c', program, gate, transcript, answer], { encoding: 'utf8', env });
+			const result = spawnSync('python3', ['-c', program, gate, transcript, answer], {
+				encoding: 'utf8',
+				env
+			});
 			assert.equal(result.status, 0, result.stderr);
 			return result.stdout.trim();
 		};
 		assert.equal(check([user, ...plan('in_progress')]), 'Hanwha 하네스 검사');
-		assert.equal(check([user, ...plan('in_progress'), question, response(false)]), 'Hanwha 하네스 검사');
+		assert.equal(
+			check([user, ...plan('in_progress'), question, response(false)]),
+			'Hanwha 하네스 검사'
+		);
 		assert.equal(check([user, ...plan('in_progress'), question, response(true)]), '');
 		assert.equal(check([user, ...plan('in_progress'), ...plan('completed')]), '');
 		assert.equal(check([user, ...plan('in_progress'), user]), '');
@@ -4025,12 +4240,34 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 
 		const approvalPlan = `<harness-plan>${JSON.stringify(plan)}</harness-plan>`;
 		const shownPlan = body => [...start, codexAssistant(body), codexUser('검토함')];
-		const visibleCommentary = value => ({ ...codexAssistant(value), payload: { ...codexAssistant(value).payload, phase: 'commentary' } });
-		const boldBlueprint = blueprint.replace(/^### ([^\n]+)$/gm, '**$1**').replace(/\| ([^|]+) \| 기존 훅의 역할 확인 \|/g, '- $1: 기존 훅의 역할 확인');
-		assert.equal(blueprintCheck([...start, visibleCommentary(`${boldBlueprint}\n${approvalPlan}`)]).status, 0);
-		assert.equal(blueprintCheck([...start, visibleCommentary(`${boldBlueprint.replace('**실행 모드**\n기존 Codex 훅을 수정하고 시험합니다.\n', '')}\n${approvalPlan}`)]).status, 2);
-		const inlineCases = boldBlueprint.replace('- 정상: 완성된 청사진 뒤 승인\n- 애매함: 일반 질문\n- 실패 위험: 청사진 누락', '정상: 완료. 애매함: 일반 질문. 실패 위험: 누락.');
-		assert.equal(blueprintCheck([...start, visibleCommentary(`${inlineCases}\n${approvalPlan}`)]).status, 0);
+		const visibleCommentary = value => ({
+			...codexAssistant(value),
+			payload: { ...codexAssistant(value).payload, phase: 'commentary' }
+		});
+		const boldBlueprint = blueprint
+			.replace(/^### ([^\n]+)$/gm, '**$1**')
+			.replace(/\| ([^|]+) \| 기존 훅의 역할 확인 \|/g, '- $1: 기존 훅의 역할 확인');
+		assert.equal(
+			blueprintCheck([...start, visibleCommentary(`${boldBlueprint}\n${approvalPlan}`)]).status,
+			0
+		);
+		assert.equal(
+			blueprintCheck([
+				...start,
+				visibleCommentary(
+					`${boldBlueprint.replace('**실행 모드**\n기존 Codex 훅을 수정하고 시험합니다.\n', '')}\n${approvalPlan}`
+				)
+			]).status,
+			2
+		);
+		const inlineCases = boldBlueprint.replace(
+			'- 정상: 완성된 청사진 뒤 승인\n- 애매함: 일반 질문\n- 실패 위험: 청사진 누락',
+			'정상: 완료. 애매함: 일반 질문. 실패 위험: 누락.'
+		);
+		assert.equal(
+			blueprintCheck([...start, visibleCommentary(`${inlineCases}\n${approvalPlan}`)]).status,
+			0
+		);
 
 		const stopBlueprint = (answer, active = false) => {
 			writeFileSync(
@@ -4056,9 +4293,26 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 		const noTitle = blueprint.replace('## 수정 청사진\n', '');
 		assert.equal(blueprintCheck(shownPlan(`${noTitle}\n${approvalPlan}`)).status, 0);
 		const noTitleMissingElements = noTitle.replace(/### 하네스 7요소\n(?:\|[^\n]*\n){7}/, '');
-		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexAssistant(`${noTitleMissingElements}\n${approvalPlan}`), codexUser('검토함')]).status, 2);
-		const noTitleIncomplete = noTitle.replace('### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n', '');
-		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexAssistant(`${noTitleIncomplete}\n${approvalPlan}`), codexUser('검토함')]).status, 2);
+		assert.equal(
+			blueprintCheck([
+				...shownPlan(`${blueprint}\n${approvalPlan}`),
+				codexAssistant(`${noTitleMissingElements}\n${approvalPlan}`),
+				codexUser('검토함')
+			]).status,
+			2
+		);
+		const noTitleIncomplete = noTitle.replace(
+			'### 실행 모드\n기존 Codex 훅을 수정하고 시험합니다.\n',
+			''
+		);
+		assert.equal(
+			blueprintCheck([
+				...shownPlan(`${blueprint}\n${approvalPlan}`),
+				codexAssistant(`${noTitleIncomplete}\n${approvalPlan}`),
+				codexUser('검토함')
+			]).status,
+			2
+		);
 		assert.equal(blueprintCheck(shownPlan(blueprint)).status, 2);
 		assert.equal(blueprintCheck(shownPlan(`${blueprint}\n${approvalPlan}`)).status, 0);
 		assert.match(
@@ -4072,15 +4326,52 @@ test('Codex request_user_input_async는 질문 응답 훅을 거치지 않고 �
 		assert.equal(stopBlueprint(`${blueprint}\n${approvalPlan}\n이 변경을 승인하시겠습니까?`), '');
 		assert.equal(stopBlueprint(incomplete, true), '');
 
-		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexSkillCall]).status, 0);
-		assert.equal(blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexUser('다른 훅을 새로 수정해'), codexSkillCall]).status, 2);
-		assert.equal(blueprintCheck([...shownPlan(`${incomplete}\n${approvalPlan}`), codexSkillCall]).status, 2);
+		assert.equal(
+			blueprintCheck([...shownPlan(`${blueprint}\n${approvalPlan}`), codexSkillCall]).status,
+			0
+		);
+		assert.equal(
+			blueprintCheck([
+				...shownPlan(`${blueprint}\n${approvalPlan}`),
+				codexUser('다른 훅을 새로 수정해'),
+				codexSkillCall
+			]).status,
+			2
+		);
+		assert.equal(
+			blueprintCheck([...shownPlan(`${incomplete}\n${approvalPlan}`), codexSkillCall]).status,
+			2
+		);
 
 		// 같은 작업에서 스킬을 다시 읽어도 화면에 제시한 청사진을 잃지 않음
-		assert.equal(blueprintCheck([...start, codexAssistant(`${blueprint}\n${approvalPlan}`), codexUser('이어서 진행해'), codexSkillCall]).status, 0);
+		assert.equal(
+			blueprintCheck([
+				...start,
+				codexAssistant(`${blueprint}\n${approvalPlan}`),
+				codexUser('이어서 진행해'),
+				codexSkillCall
+			]).status,
+			0
+		);
 		// 새로운 작업의 스킬 재독에는 이전 작업의 청사진을 재사용하지 않음
-		assert.equal(blueprintCheck([...start, codexAssistant(blueprint), codexUser('다른 훅을 새로 수정해'), codexSkillCall]).status, 2);
-		assert.equal(blueprintCheck([...start, codexAssistant(incomplete), codexUser('이어서 진행해'), codexSkillCall]).status, 2);
+		assert.equal(
+			blueprintCheck([
+				...start,
+				codexAssistant(blueprint),
+				codexUser('다른 훅을 새로 수정해'),
+				codexSkillCall
+			]).status,
+			2
+		);
+		assert.equal(
+			blueprintCheck([
+				...start,
+				codexAssistant(incomplete),
+				codexUser('이어서 진행해'),
+				codexSkillCall
+			]).status,
+			2
+		);
 
 		const codexConfig = JSON.parse(readFileSync(resolve(H, '.codex/hooks.json'), 'utf8'));
 		const preTools = JSON.stringify(codexConfig.hooks.PreToolUse);
@@ -4099,7 +4390,9 @@ for (const tool of ['.claude', '.codex']) {
 				hook_event_name: 'PreToolUse',
 				tool_name: 'TodoWrite',
 				tool_input: {
-					todos: [{ content: 'Run unit tests', activeForm: 'Running unit tests', status: 'in_progress' }]
+					todos: [
+						{ content: 'Run unit tests', activeForm: 'Running unit tests', status: 'in_progress' }
+					]
 				}
 			}).status,
 			2
@@ -4109,7 +4402,13 @@ for (const tool of ['.claude', '.codex']) {
 				hook_event_name: 'PreToolUse',
 				tool_name: 'TodoWrite',
 				tool_input: {
-					todos: [{ content: '유닛 테스트 실행', activeForm: '유닛 테스트 실행 중', status: 'in_progress' }]
+					todos: [
+						{
+							content: '유닛 테스트 실행',
+							activeForm: '유닛 테스트 실행 중',
+							status: 'in_progress'
+						}
+					]
 				}
 			}).status,
 			0
@@ -4225,18 +4524,28 @@ test('구현 작업자 승인 훅이 선언 누락·선언 초과·질문 창 �
 		assert.equal(decide('.claude', front(2), [user, approved, spawned(front(2))]), 0);
 		assert.equal(decide('.claude', front(1), [user, spawned(front(1))]), 2);
 		assert.equal(decide('.claude', front(3), [{ type: 'user', message: { content: 'ㄱㄱ' } }]), 2);
-		assert.equal(decide('.claude', front(2), [user, ask('작업자 2명 병렬?', '아니요, 한 명으로')]), 2);
+		assert.equal(
+			decide('.claude', front(2), [user, ask('작업자 2명 병렬?', '아니요, 한 명으로')]),
+			2
+		);
 		assert.equal(decide('.claude', { subagent_type: 'bug-fixer', prompt: '수정' }, [user]), 2);
 		assert.equal(decide('.claude', { subagent_type: 'code-reviewer', prompt: '리뷰' }, [user]), 0);
 		assert.equal(decide('.claude', front(1), [spawned(front(1)), user]), 0);
 
 		const result = (id, is_error) => ({
 			type: 'user',
-			message: { content: [{ type: 'tool_result', tool_use_id: id, is_error, content: 'PreToolUse:Agent hook error' }] }
+			message: {
+				content: [
+					{ type: 'tool_result', tool_use_id: id, is_error, content: 'PreToolUse:Agent hook error' }
+				]
+			}
 		});
 
 		assert.equal(decide('.claude', front(1), [user, spawned(front(1)), result('before', true)]), 0);
-		assert.equal(decide('.claude', front(1), [user, spawned(front(1)), result('before', false)]), 2);
+		assert.equal(
+			decide('.claude', front(1), [user, spawned(front(1)), result('before', false)]),
+			2
+		);
 		assert.equal(decide('.claude', front(1), [user, spawned(front(1)), result('other', true)]), 2);
 
 		const call = (name, args, id) => ({
@@ -4298,7 +4607,9 @@ test('구현 작업자 승인 훅이 선언 누락·선언 초과·질문 창 �
 			0
 		);
 
-		const output = (id, text) => ({ payload: { type: 'function_call_output', call_id: id, output: text } });
+		const output = (id, text) => ({
+			payload: { type: 'function_call_output', call_id: id, output: text }
+		});
 
 		const other = codexFront(1, '다른 범위');
 
@@ -4311,7 +4622,11 @@ test('구현 작업자 승인 훅이 선언 누락·선언 초과·질문 창 �
 			0
 		);
 		assert.equal(
-			decide('.codex', codexFront(1), [codexUser, call('spawn_agent', other, 's1'), output('s1', 'error: failed')]),
+			decide('.codex', codexFront(1), [
+				codexUser,
+				call('spawn_agent', other, 's1'),
+				output('s1', 'error: failed')
+			]),
 			2
 		);
 	} finally {

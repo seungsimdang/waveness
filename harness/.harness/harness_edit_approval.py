@@ -18,7 +18,8 @@ def message(entry):
     result = entry.get("toolUseResult")
     answers = result.get("answers") if isinstance(result, dict) else None
     if isinstance(answers, dict):
-        return "user", "\n".join(str(value) for value in answers.values())
+        # 질문이 여럿이면 답만으로는 어느 질문의 답인지 알 수 없어 질문 문장을 함께 넘김
+        return "user", "\n".join(f"질문: {question}\n답: {value}" for question, value in answers.items())
     entry_type = entry.get("type")
     if entry_type == "PLANNER_RESPONSE":
         content = entry.get("content")
