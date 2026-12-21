@@ -3863,7 +3863,7 @@ test('판정기 명령은 런타임별 하나로 정하고 effort는 모두 medi
 	assert.ok(codex.includes('gpt-6-luna') && codex.includes('model_reasoning_effort="medium"'));
 	assert.ok(
 		agy.includes('--sandbox') &&
-			agy.includes('gemini-4-hydrogen-medium') &&
+			agy.includes('gemini-helium-medium') &&
 			agy[agy.indexOf('--effort') + 1] === 'medium'
 	);
 });

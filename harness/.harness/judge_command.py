@@ -43,7 +43,7 @@ def judge_command(kind, prompt, output_path):
         # agy print 모드는 프롬프트를 인자로 받음
         return [
             "agy", "--disable-slash-commands", "--output-format", "text", "--sandbox", "--print-timeout", AGY_TIMEOUT,
-            "--model", "gemini-4-hydrogen-medium", "--effort", "medium", "-p", prompt,
+            "--model", "gemini-helium-medium", "--effort", "medium", "-p", prompt,
         ], None
     return [
         "claude", "-p", "--safe-mode", "--model", "haiku", "--effort", "medium", "--tools", "", "--no-session-persistence",

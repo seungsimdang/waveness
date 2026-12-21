@@ -6,7 +6,7 @@
 # 질문 여부는 UserPromptSubmit의 prompt로 판정하고, Stop은 transcript에서 이번 턴 첫 응답만 읽음
 # transcript 형식은 안정 인터페이스가 아니라서 읽지 못하면 마지막 응답으로 판정함
 # 키워드·의문형 패턴은 후보만 고르고, 차단 직전에 LLM이 실제 가능 여부 질문인지 다시 판정함
-# 판정기는 런타임별(Claude haiku, Codex gpt-6-luna, Antigravity gemini-4-hydrogen-medium, effort 모두 medium)이고, 판정 실패·타임아웃·해석 불가는 작업을 막지 않도록 통과시킴
+# 판정기는 런타임별(Claude haiku, Codex gpt-6-luna, Antigravity gemini-helium-medium, effort 모두 medium)이고, 판정 실패·타임아웃·해석 불가는 작업을 막지 않도록 통과시킴
 # 판정 호출은 hooks를 끄고 환경변수로도 재귀를 막음
 # Claude와 Codex가 같은 본문을 쓰고, 판정 CLI는 .harness/judge_command.py가 HARNESS_RUNTIME과 스크립트 위치로 고름
 

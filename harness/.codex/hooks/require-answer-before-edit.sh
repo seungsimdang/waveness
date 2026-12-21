@@ -10,7 +10,7 @@
 # 작업 알림은 자동 입력으로 분류해 제외함
 # 끝만 넘기면 긴 턴 앞부분에서 한 답이 잘려 오판하므로 응답 텍스트는 앞과 끝을 함께 넘김
 # 같은 질문 묶음이 한 번 통과하면 같은 턴의 이후 Stop은 다시 판정하지 않음
-# 판정기는 런타임별(Claude haiku, Codex gpt-6-luna, Antigravity gemini-4-hydrogen-medium, effort 모두 medium)이고, 판정 실패·타임아웃·transcript 해석 불가는 통과
+# 판정기는 런타임별(Claude haiku, Codex gpt-6-luna, Antigravity gemini-helium-medium, effort 모두 medium)이고, 판정 실패·타임아웃·transcript 해석 불가는 통과
 # Claude와 Codex가 같은 본문을 쓰고, 판정 CLI는 .harness/judge_command.py가 HARNESS_RUNTIME과 스크립트 위치로 고름
 # Codex transcript는 require-korean-response.sh와 같은 형식으로, Antigravity transcript는 USER_INPUT·PLANNER_RESPONSE 항목으로 해석함
 
