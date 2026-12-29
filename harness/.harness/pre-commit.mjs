@@ -134,8 +134,47 @@ export function checkPlan(root) {
 	};
 }
 
+// 스테이징된 파일에 하네스 동기화 대상(.harness/paths)이 있는지 확인. `/`로 끝나면 하위 전체, `!`로 시작하면 제외
+function harnessStaged(root) {
+	const file = join(root, '.harness/paths');
+
+	if (!existsSync(file)) return true;
+
+	// 부분 커밋은 Git이 임시 인덱스를 넘기므로 훅의 GIT_ 환경을 그대로 사용
+	const result = spawnSync('git', ['diff', '--cached', '--name-only', '--no-renames', '-z'], {
+		cwd: root,
+		encoding: 'utf8'
+	});
+
+	if (result.status !== 0) throw new Error('스테이징된 파일 조회 실패');
+
+	const lines = readFileSync(file, 'utf8')
+		.split('\n')
+		.filter(line => line && !line.startsWith('#'));
+
+	const hit = (path, rule) => (rule.endsWith('/') ? path.startsWith(rule) : path === rule);
+	const included = lines.filter(line => !line.startsWith('!'));
+	const excluded = lines.filter(line => line.startsWith('!')).map(line => line.slice(1));
+
+	return result.stdout
+		.split('\0')
+		.some(
+			path =>
+				path &&
+				included.some(rule => hit(path, rule)) &&
+				!excluded.some(rule => hit(path, rule))
+		);
+}
+
 export function runChecks(root, { ci = false, base, execute = command } = {}) {
 	const plan = checkPlan(root);
+
+	// 하네스 테스트는 결과가 하네스 파일에만 달려 있어 로컬에서는 그 파일을 바꾼 커밋에서만 실행. CI는 항상 전체 실행
+	if (!ci && !plan.hub && !harnessStaged(root)) {
+		plan.tasks = plan.tasks.slice(0, -1);
+		console.log('하네스 파일 변경이 없어 하네스 테스트를 건너뜀 (PR의 CI에서 실행)');
+	}
+
 	const plainEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
 
 	for (const key of Object.keys(plainEnv)) if (key.startsWith('GIT_')) delete plainEnv[key];

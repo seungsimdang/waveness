@@ -157,6 +157,57 @@ test('추가 검사 실패는 lint·타입·하네스 검사보다 먼저 커밋
 	}
 });
 
+test('로컬 커밋은 하네스 파일을 바꿨을 때만 하네스 테스트를 실행하고 CI는 항상 실행', () => {
+	const root = fixture();
+
+	try {
+		config(root);
+		writeFileSync(join(root, '.harness/paths'), '.harness/\n!.harness/checks.json\n');
+		git(root, 'add', '-A');
+		git(root, 'commit', '-qm', '설정');
+
+		const base = git(root, 'rev-parse', 'HEAD');
+
+		const run = options => {
+			const calls = [];
+
+			runChecks(root, {
+				...options,
+				execute: (args, cwd, childEnv) => {
+					if (args[0] === 'git') return command(args, cwd, { ...env, ...childEnv });
+
+					calls.push(args);
+				}
+			});
+
+			return {
+				harness: calls.some(args => args.includes('.harness/ok.test.mjs')),
+				typecheck: calls.some(args => args.includes('typecheck'))
+			};
+		};
+
+		// 앱 파일과 동기화에서 제외한 파일만 바꾼 커밋
+		writeFileSync(join(root, 'app.ts'), 'export {};\n');
+		config(root, { extra: [['추가검사']] });
+		git(root, 'add', '-A');
+		assert.deepEqual(run(), { harness: false, typecheck: true });
+
+		// 스테이징하지 않은 하네스 변경은 이번 커밋에 들어가지 않음
+		writeFileSync(join(root, '.harness/new.mjs'), 'export {};\n');
+		assert.deepEqual(run(), { harness: false, typecheck: true });
+
+		git(root, 'add', '-A');
+		assert.deepEqual(run(), { harness: true, typecheck: true });
+
+		git(root, 'reset', '-q', '--', '.harness/new.mjs');
+		rmSync(join(root, '.harness/new.mjs'));
+		git(root, 'commit', '-qm', '앱 변경');
+		assert.deepEqual(run({ ci: true, base }), { harness: true, typecheck: true });
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test('공유 설정이 없어도 저장소 로컬 신원은 작성자와 커미터를 검사', () => {
 	const root = fixture();
 

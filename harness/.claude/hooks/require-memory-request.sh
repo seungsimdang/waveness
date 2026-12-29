@@ -15,7 +15,7 @@ REDIRECT = re.compile(r"[\x27][^\x27]*[\x27]|\"(?:\\.|[^\"\\])*\"|\\.|(?:&?>>?|<
 MEMORY = re.compile(r"(^|/)projects/[^/]+/memory/")
 REQUEST = re.compile(r"(메모리|기억|memory)[^\n.?!]{0,12}?(업데이트|저장|추가|갱신|기록|수정|삭제|정리|반영|update|save|add)|기억(?:해|하)|잊지\s*마|remember\s+(?:this|that|to)", re.I)
 DENIED = re.compile(r"(?:기억|메모리|memory|저장|remember)[^\n.!?]{0,26}(?:하지\s*(?:마|말|않)|말아|말고|안\s*해)|\b(?:do not|don.t|never)\s+(?:save|remember)", re.I)
-APPROVAL_ENDING = re.compile(r"^(?:해(?:\s*(?:줘|주세요))?|하(?:고|도록|라|세요)|해라|해주십시오|해\s*주시기\s*바랍니다|\s*(?:[.!\n]|$))")
+APPROVAL_ENDING = re.compile(r"^(?:해(?:\s*(?:줘|주세요))?|하(?:고|도록|라|세요)|해라|해주십시오|해\s*주시기\s*바랍니다|\s*승인(?:하고(?=\s|$)|(?:해|함|합니다)?\s*(?:[.!\n]|$))|\s*(?:[.!\n]|$))")
 QUESTION_ENDING = re.compile(r"(?:[?？]|(?:수 있|가능|될까|하겠|인가|해도)[^.!\n]{0,16}$)")
 MEMORY_TOPIC = re.compile(r"메모리|기억|memory", re.I)
 ANSWER_VERB = re.compile(r"업데이트|저장|추가|갱신|기록|수정|삭제|정리|반영|update|save|add", re.I)

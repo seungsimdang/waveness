@@ -134,6 +134,20 @@ for (const tool of ['.claude', '.codex']) {
 			}).status,
 			0
 		);
+
+		// 한 명령의 커밋 여러 개는 메시지마다 따로 검사함
+		const commits = (...messages) =>
+			run(tool, 'enforce-commit-msg-style', {
+				tool_input: {
+					command: messages
+						.map((message) => `git commit -m "$(cat <<'EOF'\n${message}\nEOF\n)"`)
+						.join('\n')
+				}
+			}).status;
+
+		assert.equal(commits('fix: 탐색 수정\n\n- 캐시 정리', 'docs: 메모 추가'), 0);
+		assert.equal(commits('fix: 탐색 수정\n\n- 캐시 정리', 'docs: 메모를 추가했다'), 2);
+		assert.equal(commits('fix: 탐색 수정', 'docs: 메모 추가\n\n- 캐시 정리\n이어지는 줄'), 2);
 	});
 	test(`${tool} lint 경고 훅이 경고가 있는 변경 파일의 커밋만 차단한다`, () => {
 		const repo = mkdtempSync(join(marks, 'lint-'));
@@ -4643,6 +4657,46 @@ test('구현 작업자 승인 훅이 선언 누락·선언 초과·질문 창 �
 			2
 		);
 		assert.equal(decide('.claude', front(1), [user, spawned(front(1)), result('other', true)]), 2);
+
+		const notice = id =>
+			`<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>${id}</tool-use-id>\n<status>completed</status>\n</task-notification>`;
+
+		const queued = prompt => ({ type: 'attachment', attachment: { type: 'queued_command', prompt } });
+
+		for (const done of [
+			{ type: 'queue-operation', operation: 'enqueue', content: notice('before') },
+			queued(notice('before')),
+			{ type: 'user', message: { content: notice('before') } },
+			{ ...result('before', false), toolUseResult: { status: 'completed' } }
+		]) {
+			assert.equal(decide('.claude', front(1), [user, spawned(front(1)), done]), 0);
+		}
+
+		for (const running of [
+			queued(notice('other')),
+			queued(`완료 알림 예시: ${notice('before')}`),
+			{ ...result('before', false), toolUseResult: { status: 'async_launched' } }
+		]) {
+			assert.equal(decide('.claude', front(1), [user, spawned(front(1)), running]), 2);
+		}
+
+		for (const role of ['project-manager', 'designer']) {
+			const writer = { subagent_type: role, isolation: 'worktree', prompt: '문서 작성' };
+
+			assert.equal(decide('.claude', writer, [user]), 0);
+			assert.equal(decide('.claude', front(1), [user, spawned(writer)]), 0);
+		}
+
+		assert.equal(
+			decide('.claude', { subagent_type: 'claude', isolation: 'worktree', prompt: '구현' }, [user]),
+			2
+		);
+
+		const titled = ask('에이전트 2명이 동시에 작성할까요?', '예');
+
+		assert.equal(decide('.claude', front(2), [user, titled]), 2);
+		titled.toolUseResult.questions[0].header = '병렬 작성';
+		assert.equal(decide('.claude', front(2), [user, titled]), 0);
 
 		const call = (name, args, id) => ({
 			payload: { type: 'function_call', name, call_id: id, arguments: JSON.stringify(args) }
