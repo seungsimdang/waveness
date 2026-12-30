@@ -108,6 +108,8 @@ test('작업 브랜치에서 기준 브랜치 역방향 git merge를 차단하�
 			runGuard(script, 'git merge --no-ff main', 2);
 			runGuard(script, 'git merge --abort', 0);
 			runGuard(script, 'git rebase develop', 0);
+			runGuard(script, 'git merge-base develop HEAD', 0);
+			runGuard(script, 'git merge-base develop HEAD; git merge develop', 2);
 		}
 
 		runGit(['checkout', '-q', 'develop']);

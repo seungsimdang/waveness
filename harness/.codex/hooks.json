@@ -302,6 +302,10 @@
 					{
 						"type": "command",
 						"command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-blueprint-before-harness-approval.sh\""
+					},
+					{
+						"type": "command",
+						"command": "sh \"$(git rev-parse --show-toplevel)/.codex/hooks/require-source-before-best-practice-edit.sh\""
 					}
 				]
 			}

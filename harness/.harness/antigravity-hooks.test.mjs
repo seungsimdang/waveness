@@ -588,6 +588,31 @@ test('Antigravity 재질문 훅이 ask_question 직접 입력 질문 뒤 수정�
 	});
 });
 
+test('Antigravity best practice 질문은 원문을 열고 링크를 적기 전에 stop에서 막음', () => {
+	const ask = agyUser('이게 best practice임?');
+	const url = 'https://docs.example.com/guide';
+
+	const call = (name, args) => ({ type: 'PLANNER_RESPONSE', tool_calls: [{ name, args }] });
+
+	const decide = entries =>
+		withAgyTranscript(entries, (transcript, dir) => {
+			const judge = join(dir, 'judge.sh');
+
+			writeFileSync(judge, '#!/bin/sh\ncat >/dev/null\necho \'{"ask": true}\'\n');
+			chmodSync(judge, 0o755);
+
+			return runAdapter(
+				'stop',
+				'require-source-before-best-practice-edit',
+				{ ...agyStop(transcript), lastAssistantMessage: `아니요. ${url}` },
+				{ STOP_JUDGE_BIN: judge, TMPDIR: dir }
+			).decision;
+		});
+
+	assert.equal(decide([ask, call('search_web', { query: 'x' })]), 'continue');
+	assert.equal(decide([ask, call('read_url_content', { Url: url })]), 'allow');
+});
+
 test('Antigravity hooks.json이 Antigravity 적용 훅을 모두 등록하고 어댑터가 실행할 스크립트가 있음', () => {
 	const config = JSON.parse(readFileSync(join(H, '.agents/hooks.json'), 'utf8'))['harness-guards'];
 	const commands = JSON.stringify(config);
