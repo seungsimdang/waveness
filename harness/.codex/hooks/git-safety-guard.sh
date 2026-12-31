@@ -81,11 +81,11 @@ if printf '%s' "$cmd" | grep -qE '\bgit[[:space:]]+(checkout[[:space:]]+-b|switc
 fi
 
 # 4) 작업 브랜치에서 기준 브랜치(develop/main) 역방향 git merge 차단
-if printf '%s' "$exec_cmd" | grep -qE '(^|[;&|]\s*)git[[:space:]]+merge\b'; then
+if printf '%s' "$exec_cmd" | grep -qE '(^|[;&|]\s*)git[[:space:]]+merge([[:space:]]|$)'; then
   if ! printf '%s' "$exec_cmd" | grep -qE '\bgit[[:space:]]+merge\b[^|;&]*--(abort|continue|quit)\b'; then
     current_branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
     if [ -n "$current_branch" ] && [ "$current_branch" != "develop" ] && [ "$current_branch" != "main" ]; then
-      if printf '%s' "$exec_cmd" | grep -qE '\bgit[[:space:]]+merge\b[^|;&]*([[:space:]]|^)(origin/)?(develop|main)([[:space:]]|$|[;&|])'; then
+      if printf '%s' "$exec_cmd" | grep -qE '\bgit[[:space:]]+merge([[:space:]][^|;&]*)?[[:space:]](origin/)?(develop|main)([[:space:]]|$|[;&|])'; then
         deny "작업 브랜치(${current_branch})에서 기준 브랜치(develop/main)를 임의로 git merge할 수 없습니다. 'git rebase develop'을 사용하거나 사용자에게 병합/리베이스 여부를 먼저 확인하세요."
       fi
     fi
