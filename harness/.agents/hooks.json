@@ -186,6 +186,10 @@
 			{
 				"type": "command",
 				"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" stop require-ask-tool-for-decisions"
+			},
+			{
+				"type": "command",
+				"command": "node \"$(git rev-parse --show-toplevel)/.agents/hooks/antigravity-hook-adapter.mjs\" stop require-source-before-best-practice-edit"
 			}
 		],
 		"PreInvocation": [
